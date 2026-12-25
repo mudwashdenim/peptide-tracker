@@ -77,10 +77,21 @@ test.describe("Example histories", () => {
     await expect(page.getByText(/120 units \(more than a 100-unit syringe holds\)/)).toBeVisible();
     await expect(page.getByText("Dose day: 0.25 mg (250 mcg)")).toBeVisible();
     await expect(page.getByText(/10 units from your current vial/)).toBeVisible();
-    await expect(card(page, "Retatrutide")).toBeVisible();
-    await page.getByLabel("Peptide", { exact: true }).selectOption("BPC-157");
-    await card(page, "BPC-157").getByText("View as table").click();
-    await expect(card(page, "BPC-157").locator("tbody tr", { hasText: "Taken" })).toHaveCount(16);
+    // Everything shows together. The buttons only filter the dose graphic.
+    await expect(page.locator("main select")).toHaveCount(0);
+    const doses = card(page, "Doses"), weight = card(page, "Weight trend"), taken = doses.locator("tbody tr", { hasText: "Taken" });
+    await doses.getByText("View as table").click();
+    await expect(taken).toHaveCount(16 + 28 + 26);
+    const line = await weight.locator("polyline").last().getAttribute("points");
+    await expect(weight.locator("svg .lane")).toHaveText(["Retatrutide", "BPC-157"]);
+    await doses.getByRole("button", { name: "BPC-157" }).click();
+    await expect(taken).toHaveCount(16);
+    await expect(doses.locator("svg")).not.toContainText("BPC-157");
+    await doses.getByRole("button", { name: "Retatrutide" }).click();
+    await expect(doses.getByText("Pick a peptide above")).toBeVisible();
+    await doses.getByRole("button", { name: "BPC-157" }).click();
+    await expect(taken).toHaveCount(28 + 26);
+    expect(await weight.locator("polyline").last().getAttribute("points")).toBe(line);
     // Each dose button opens the form on its own peptide.
     for (const [name, mg] of [["BPC-157", "0.25"], ["Retatrutide", "4"]]) {
       await page.goto("/");
@@ -88,6 +99,18 @@ test.describe("Example histories", () => {
       await expect(page.locator("[name=peptide]")).toHaveValue(name);
       await expect(page.locator("[name=amount]")).toHaveValue(mg);
     }
+  });
+  test("SIT-19 Each mix of peptides is its own phase, and no days are counted twice", async ({ page }) => {
+    await signIn(page, "two");
+    const table = card(page, "Weight loss by phase").locator("tbody tr");
+    const mixes = (await table.locator("td:first-child").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    const [r1, r2, b] = ["Retatrutide 1 mg", "Retatrutide 2 mg", "BPC-157 0.25 mg (250 mcg)"];
+    expect(mixes).toEqual([r1, `${r1} ${b}`, `${r2} ${b}`, r2, `${r2} ${b}`]);
+    const dates = (await table.locator("td:nth-child(2)").allInnerTexts()).map((t) => t.split(" to "));
+    dates.slice(1).forEach(([from], i) => expect(from).toBe(dates[i][1]));
+    // The doses in the phases add up to every dose logged.
+    const counts = (await table.locator("td:nth-child(3) span").allInnerTexts()).map(Number);
+    expect(counts.reduce((a, n) => a + n, 0)).toBe(Number(rows("SELECT count(*) n FROM doses WHERE user_id = ?", userId("two@demo.test"))[0].n));
   });
   test("SIT-08 A brand new account has a clear starting point on every page", async ({ page }) => {
     await signIn(page, "new");

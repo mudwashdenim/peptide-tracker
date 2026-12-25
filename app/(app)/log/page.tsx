@@ -4,6 +4,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { DoseForm } from "@/components/DoseForm";
 import { fromKg } from "@/lib/analysis";
+import { colorVar, peptideColor } from "@/lib/colors";
 import { addDays, formatDate, isDate, relativeDay } from "@/lib/dates";
 import { formatDose, formatNumber } from "@/lib/dosing";
 import { EFFECTS } from "@/lib/options";
@@ -13,7 +14,7 @@ export const metadata = { title: "Log" };
 
 export default async function Log({ searchParams }: { searchParams: Promise<{ date?: string; peptide?: string }> }) {
   const { user, store } = await requireUser();
-  const { today, doses, vials, programs } = overview(user, store);
+  const { today, doses, vials, programs, peptides } = overview(user, store);
   const { date: asked, peptide: wanted } = await searchParams;
   const date = typeof asked === "string" && isDate(asked) && asked <= today ? asked : today;
   const days = store.days(), day = days.find((d) => d.date === date), unit = user.weightUnit;
@@ -48,7 +49,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ da
             <div className="hist-body">
               {e.day && <div className="between"><span>{e.day.weightKg !== null && <b>{formatNumber(fromKg(e.day.weightKg, unit), 1)} {unit}</b>} {e.day.effects.join(", ")}{e.day.note && <span className="muted"> {e.day.note}</span>}</span>
                 <form action={deleteDay}><input type="hidden" name="date" value={d} /><ConfirmButton question={`Delete the weight and notes for ${formatDate(d)}?`} label={`Delete entry for ${formatDate(d)}`}>Delete</ConfirmButton></form></div>}
-              {e.doses.map((x) => <div key={x.id} className="between"><span><i className="key" /> {x.peptide} {formatDose(x.doseMg)}{x.site && <span className="muted"> · {x.site}</span>}</span>
+              {e.doses.map((x) => <div key={x.id} className="between"><span><i className="key" style={colorVar(peptideColor(peptides, x.peptide))} /> {x.peptide} {formatDose(x.doseMg)}{x.site && <span className="muted"> · {x.site}</span>}</span>
                 <form action={deleteDose}><input type="hidden" name="id" value={x.id} /><ConfirmButton question={`Delete this ${x.peptide} dose?`} label={`Delete ${x.peptide} dose on ${formatDate(d)}`}>Delete</ConfirmButton></form></div>)}
             </div></li>))}</ul> : <p className="empty">Nothing logged yet. Your entries will show up here.</p>}
       </section>

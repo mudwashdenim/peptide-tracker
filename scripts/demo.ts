@@ -1,6 +1,7 @@
 // Adds example accounts with made-up histories: npm run demo
 // Only ever touches accounts ending in @demo.test. Run it again to refresh the
 // dates; anything typed into the example accounts is replaced, passwords stay.
+// To refresh just one: npm run demo -- two
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -106,19 +107,21 @@ const PROFILES: Profile[] = [
       logDoses(s, RETA, taken, 24, 3);
       weighIns(s, { seed: 37, from: addDays(start, -3), to: today, startKg: 98, floor: 0.83, speed: 0.03, unit: "lb", taken, odds: 0.7 });
     } },
-  { email: "two@demo.test", about: "two peptides, both due today, one weekly and one daily", timezone: "America/Los_Angeles", unit: "lb", goalKg: 150 * KG_PER_LB,
+  { email: "two@demo.test", about: "a weekly peptide plus two cycles of a daily one, both due today", timezone: "America/Los_Angeles", unit: "lb", goalKg: 150 * KG_PER_LB,
     fill(s, today) {
-      const start = addDays(today, -7 * 6), daily = addDays(today, -18);
-      const weekly = plan(start, [{ doseMg: 1, weeks: 3 }, { doseMg: 2, weeks: 3 }, { doseMg: 4, weeks: 4 }]);
-      const other = plan(daily, [{ doseMg: 0.25, weeks: 4 }], 1);
+      const start = addDays(today, -7 * 16), daily = addDays(today, -28);
+      const weekly = plan(start, [{ doseMg: 1, weeks: 4 }, { doseMg: 2, weeks: 12 }, { doseMg: 4, weeks: 4 }]);
+      const other = plan(daily, [{ doseMg: 0.25, weeks: 6 }], 1);
       s.saveProgram({ peptide: RETA, ...weekly });
       s.saveProgram({ peptide: "BPC-157", ...other });
       const taken = until(buildSchedule(weekly), addDays(today, -1));
       // 10 mg in 3 mL makes today's 4 mg more than one syringe holds.
       logDoses(s, RETA, taken, 10, 3);
       s.addVial({ peptide: RETA, vialMg: 10, waterMl: 3, mixedOn: addDays(today, -1) });
-      logDoses(s, "BPC-157", until(buildSchedule(other), addDays(today, -1)).filter((_, i) => i !== 6 && i !== 13), 5, 2);
-      weighIns(s, { seed: 41, from: start, to: today, startKg: 82, floor: 0.75, speed: 0.008, unit: "lb", taken, odds: 0.8 });
+      // An earlier four-week cycle, then a break, then the current one with two days missed.
+      const cycle = Array.from({ length: 28 }, (_, i) => ({ date: addDays(start, 21 + i), doseMg: 0.25 }));
+      logDoses(s, "BPC-157", [...cycle, ...until(buildSchedule(other), addDays(today, -1)).filter((_, i) => i !== 6 && i !== 13)], 5, 2);
+      weighIns(s, { seed: 41, from: start, to: today, startKg: 84, floor: 0.75, speed: 0.008, unit: "lb", taken, odds: 0.8 });
     } },
   { email: "new@demo.test", about: "brand new, nothing entered yet", timezone: "America/New_York", unit: "lb", goalKg: null, fill() {} },
 ];
@@ -128,12 +131,13 @@ const letters = "abcdefghjkmnpqrstuvwxyz23456789";
 const password = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => letters[randomInt(letters.length)]).join("")).join("-");
 
 async function main() {
+  const only = process.argv[2];
   const accounts = await Promise.all(PROFILES.map(async (p) => { const pw = saved.get(p.email) ?? password(); return { ...p, pw, hash: await hashPassword(pw) }; }));
   const db = openDb(DB);
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.exec("DELETE FROM users WHERE email LIKE '%@demo.test'");
-    for (const a of accounts) {
+    for (const a of accounts.filter((a) => !only || a.email === `${only}@demo.test`)) {
+      db.prepare("DELETE FROM users WHERE email = ?").run(a.email);
       const id = Number(db.prepare("INSERT INTO users (email, password_hash, timezone, weight_unit, goal_kg) VALUES (?,?,?,?,?)").run(a.email, a.hash, a.timezone, a.unit, a.goalKg).lastInsertRowid);
       a.fill(storeFor(db, id), todayIn(a.timezone));
     }
@@ -141,6 +145,6 @@ async function main() {
   } catch (e) { db.exec("ROLLBACK"); throw e; }
   mkdirSync(dirname(LOGINS), { recursive: true });
   writeFileSync(LOGINS, `Example accounts for Peptide Tracker. All of their data is made up.\n\n${accounts.map((a) => `${a.email.padEnd(20)} ${a.pw}   ${a.about}`).join("\n")}\n`, { mode: 0o600 });
-  console.log(`Added ${accounts.length} example accounts. Logins are in ${LOGINS}`);
+  console.log(`Added ${only ? `${only}@demo.test` : `${accounts.length} example accounts`}. Logins are in ${LOGINS}`);
 }
 void main();

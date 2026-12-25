@@ -47,6 +47,8 @@ export function formatDose(mg: number): string {
   const main = `${trim(mg, 3)} mg`;
   return mg < 1 ? `${main} (${trim(mg * 1000, 1)} mcg)` : main;
 }
+/** One unit only, for tight spots inside charts. */
+export const formatDoseShort = (mg: number) => (mg < 1 ? `${trim(mg * 1000, 1)} mcg` : `${trim(mg, 3)} mg`);
 export const formatUnits = (u: number) => trim(u, 1);
 
 /** A volume to draw, flagged when no single 1 mL syringe can hold it. */
