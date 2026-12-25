@@ -1,0 +1,11 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env*
+!.env.example
+.DS_Store
+# Personal health data lives here. Never commit it.
+data/
+*.db
+*.db-*

@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { calculatorWarnings, concentration, doseFromUnits, formatDose, nearestMark, parseAmount, toMg, unitsForDose } from "@/lib/dosing";
+
+// Worked by hand: dose (mg) = vial mg / water mL * units / 100
+const examples = [
+  // vial mg, water mL, units, dose mg
+  [10, 2, 20, 1],
+  [10, 1, 20, 2],
+  [5, 1, 10, 0.5],
+  [5, 2, 10, 0.25],
+  [12, 2.4, 40, 2],
+  [15, 3, 100, 5],
+  [20, 2, 60, 6],
+  [30, 3, 80, 8],
+  [10, 3, 30, 1],
+] as const;
+
+describe("reconstitution", () => {
+  it.each(examples)("%s mg in %s mL: %s units is %s mg", (vial, water, units, dose) => {
+    expect(doseFromUnits(vial, water, units)).toBeCloseTo(dose, 9);
+    expect(unitsForDose(vial, water, dose)).toBeCloseTo(units, 9);
+  });
+  it("drawing the full volume gives the full vial", () => {
+    for (const [vial, water] of examples) expect(doseFromUnits(vial, water, water * 100)).toBeCloseTo(vial, 9);
+  });
+  it("doubling the water halves the dose per unit", () => {
+    expect(doseFromUnits(10, 4, 20)).toBeCloseTo(doseFromUnits(10, 2, 20) / 2, 9);
+  });
+  it("treats mg and mcg as a factor of 1000", () => {
+    expect(toMg(250, "mcg")).toBe(0.25);
+    expect(unitsForDose(5, 2, toMg(250, "mcg"))).toBeCloseTo(10, 9);
+    expect(doseFromUnits(toMg(5000, "mcg"), 2, 10)).toBeCloseTo(0.25, 9);
+  });
+  it("refuses zero, negative and non-numbers", () => {
+    for (const bad of [0, -1, NaN, Infinity]) {
+      expect(() => concentration(10, bad)).toThrow();
+      expect(() => concentration(bad, 2)).toThrow();
+      expect(() => doseFromUnits(10, 2, bad)).toThrow();
+      expect(() => unitsForDose(10, 2, bad)).toThrow();
+    }
+  });
+});
+
+describe("input and display", () => {
+  it("parses plain decimals only", () => {
+    expect(parseAmount(" 2.5 ")).toBe(2.5);
+    expect(parseAmount(".5")).toBe(0.5);
+    for (const bad of ["2,5", "1e3", "-1", "0", "", "2 mg", "1.2.3"]) expect(parseAmount(bad)).toBeNull();
+  });
+  it("shows mcg beside doses under 1 mg", () => {
+    expect(formatDose(0.25)).toBe("0.25 mg (250 mcg)");
+    expect(formatDose(2)).toBe("2 mg");
+    expect(formatDose(2.5)).toBe("2.5 mg");
+  });
+  it("rounds to printed marks", () => {
+    expect(nearestMark(16.7, 50)).toBe(17);
+    expect(nearestMark(16.7, 100)).toBe(16);
+  });
+});
+
+describe("warnings", () => {
+  const ok = { vialMg: 10, waterMl: 2, units: 20, doseMg: 1, syringe: 100 as const };
+  it("is quiet for ordinary input", () => expect(calculatorWarnings(ok)).toEqual([]));
+  it("catches an mg/mcg mix-up, overfilled syringe and tiny draws", () => {
+    expect(calculatorWarnings({ ...ok, doseMg: 250, units: 5000 }).join()).toMatch(/whole vial.*100-unit/);
+    expect(calculatorWarnings({ ...ok, units: 40, syringe: 30 }).join()).toMatch(/30-unit/);
+    expect(calculatorWarnings({ ...ok, units: 3 }).join()).toMatch(/Under 5 units/);
+  });
+});
