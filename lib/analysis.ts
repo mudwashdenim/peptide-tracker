@@ -17,7 +17,7 @@ export type DosePeriod = {
   lossKg: number | null;
   lossKgPerWeek: number | null;
   lossPercentPerWeek: number | null;
-  /** Under four weeks or four weigh-ins. */
+  /** Under four weeks on the dose, or too few weigh-ins across it. */
   early: boolean;
 };
 
@@ -54,7 +54,7 @@ export function lossByDose(doses: LoggedDose[], weights: WeightPoint[], today: s
       lossKg: inside[0].kg - inside.at(-1)!.kg,
       lossKgPerWeek: perWeek,
       lossPercentPerWeek: (perWeek / mean) * 100,
-      early: span < 28 || inside.length < 4,
+      early: diffDays(start, end) < 28 || span < 21 || inside.length < 4,
     };
   });
 }

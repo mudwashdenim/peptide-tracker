@@ -1,0 +1,77 @@
+"use client";
+import { useState } from "react";
+import { addDays, formatDate } from "@/lib/dates";
+import { formatDose, formatFixed, formatNumber } from "@/lib/dosing";
+import { fromKg, lossByDose, type WeightPoint, type WeightUnit } from "@/lib/analysis";
+import { DoseChart, RateBars, WeightChart } from "./charts";
+
+type Planned = { peptide: string; date: string; doseMg: number };
+const RANGES = [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["all", "All time"]] as const;
+
+export function Trends({ weights, doses, planned, peptides, unit, today }: {
+  weights: WeightPoint[]; doses: Planned[]; planned: Planned[]; peptides: string[]; unit: WeightUnit; today: string;
+}) {
+  const [range, setRange] = useState<string>("all");
+  const [peptide, setPeptide] = useState(peptides[0] ?? "");
+  const from = range === "all" ? "" : addDays(today, -Number(range));
+  const same = (d: Planned) => d.peptide.toLowerCase() === peptide.toLowerCase();
+  const points = weights.filter((w) => w.date >= from).map((w) => ({ date: w.date, value: fromKg(w.kg, unit) }));
+  const taken = doses.filter(same);
+  const bars = [
+    ...taken.filter((d) => d.date >= from).map((d) => ({ ...d, planned: false })),
+    ...planned.filter(same).map((d) => ({ ...d, planned: true })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  const periods = lossByDose(taken, weights, today).map((p, i) => ({ ...p, key: `${i}` }));
+  const rated = periods.filter((p) => p.lossKgPerWeek !== null);
+  const change = points.length > 1 ? points.at(-1)!.value - points[0].value : null;
+
+  return (
+    <>
+      <div className="filters">
+        <div className="seg" role="group" aria-label="Date range">
+          {RANGES.map(([k, l]) => <button key={k} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>)}
+        </div>
+        {peptides.length > 1 && <select aria-label="Peptide" value={peptide} onChange={(e) => setPeptide(e.target.value)}>{peptides.map((p) => <option key={p}>{p}</option>)}</select>}
+      </div>
+
+      <section className="card">
+        <div className="card-head"><h2>Weight</h2>
+          <p className="muted">{change === null ? unit : `${change > 0 ? "Up" : "Down"} ${formatNumber(Math.abs(change), 1)} ${unit} in this range`}</p></div>
+        {points.length ? <>
+          <WeightChart points={points} unit={unit} />
+          <details><summary>View as table</summary><div className="scroll"><table><thead><tr><th>Date</th><th className="num">Weight ({unit})</th></tr></thead>
+            <tbody>{[...points].reverse().map((p) => <tr key={p.date}><td>{formatDate(p.date)}</td><td className="num">{formatNumber(p.value, 1)}</td></tr>)}</tbody></table></div></details>
+        </> : <p className="empty">No weigh-ins in this range. <a href="/log">Add today&apos;s weight</a></p>}
+      </section>
+
+      <section className="card">
+        <div className="card-head"><h2>Dose{peptide && `, ${peptide}`}</h2>
+          <p className="legend">mg per dose <i className="key" style={{ marginLeft: 12 }} /> Taken <i className="key planned" /> Planned</p></div>
+        {bars.length ? <>
+          <DoseChart points={bars} />
+          <details><summary>View as table</summary><div className="scroll"><table><thead><tr><th>Date</th><th className="num">Dose</th><th>Status</th></tr></thead>
+            <tbody>{bars.map((b, i) => <tr key={i}><td>{formatDate(b.date)}</td><td className="num">{formatDose(b.doseMg)}</td><td>{b.planned ? "Planned" : "Taken"}</td></tr>)}</tbody></table></div></details>
+        </> : <p className="empty">No doses yet. <a href="/program">Set up your program</a> or <a href="/log">log a dose</a></p>}
+      </section>
+
+      <section className="card">
+        <div className="card-head"><h2>Weight loss at each dose</h2><p className="muted">{unit} per week, all time</p></div>
+        {rated.length ? <RateBars unit={unit} rows={rated.map((p) => ({ key: p.key, label: formatDose(p.doseMg), rate: fromKg(p.lossKgPerWeek!, unit), early: p.early }))} />
+          : <p className="empty">This fills in once a dose has at least three weigh-ins across a week or more.</p>}
+        {periods.length > 0 && <div className="scroll"><table>
+          <thead><tr><th>Dose</th><th>Dates</th><th className="num">Doses</th><th className="num">Weigh-ins</th><th className="num">Change</th><th className="num">Per week</th><th className="num">% of body weight per week</th></tr></thead>
+          <tbody>{periods.map((p) => <tr key={p.key}>
+            <td>{formatDose(p.doseMg)}</td><td>{formatDate(p.start, "short")} to {formatDate(p.end, "short")}</td>
+            <td className="num">{p.doses}</td><td className="num">{p.weighIns}</td>
+            {p.lossKg === null ? <td className="num muted" colSpan={3}>Not enough weigh-ins yet</td> : <>
+              <td className="num">{signed(-fromKg(p.lossKg, unit), 1)}</td><td className="num">{signed(-fromKg(p.lossKgPerWeek!, unit), 2)}</td><td className="num">{signed(-p.lossPercentPerWeek!, 2)}%</td></>}
+          </tr>)}</tbody></table></div>}
+        <div className="note"><b>Read this as a clue, not an answer.</b> Retatrutide&apos;s half-life is about 6 days, so the previous dose still affects roughly the first month on a new one. Weight loss also tends to slow with time, so a later dose can look weaker than it is. Food, activity and water weight all count too. A dose marked &ldquo;Early read&rdquo; has under four weeks, or too few weigh-ins, behind it.</div>
+      </section>
+    </>
+  );
+}
+function signed(n: number, digits: number) {
+  const s = formatFixed(Math.abs(n), digits);
+  return Number(s) === 0 ? s : `${n < 0 ? "−" : "+"}${s}`;
+}

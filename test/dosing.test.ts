@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculatorWarnings, concentration, doseFromUnits, formatDose, nearestMark, parseAmount, toMg, unitsForDose } from "@/lib/dosing";
+import { calculatorWarnings, concentration, doseFromUnits, formatDose, formatDraw, nearestMark, parseAmount, toMg, unitsForDose } from "@/lib/dosing";
 
 // Worked by hand: dose (mg) = vial mg / water mL * units / 100
 const examples = [
@@ -51,6 +51,10 @@ describe("input and display", () => {
     expect(formatDose(0.25)).toBe("0.25 mg (250 mcg)");
     expect(formatDose(2)).toBe("2 mg");
     expect(formatDose(2.5)).toBe("2.5 mg");
+  });
+  it("flags a draw that will not fit one syringe", () => {
+    expect(formatDraw(100)).toBe("100 units");
+    expect(formatDraw(120)).toMatch(/more than/);
   });
   it("rounds to printed marks", () => {
     expect(nearestMark(16.7, 50)).toBe(17);

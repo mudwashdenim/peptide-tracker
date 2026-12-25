@@ -10,6 +10,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "app": "next build && next start -H 127.0.0.1 -p 3000",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

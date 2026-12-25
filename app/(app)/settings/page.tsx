@@ -1,0 +1,28 @@
+import { saveSettings, updatePassword } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
+import { fromKg } from "@/lib/analysis";
+import { formatNumber } from "@/lib/dosing";
+import { requireUser } from "@/lib/session";
+export const metadata = { title: "Settings" };
+export default async function Settings() {
+  const { user } = await requireUser();
+  const zones = [...new Set([user.timezone, "UTC", ...Intl.supportedValuesOf("timeZone")])];
+  return (
+    <>
+      <div className="title"><h1>Settings</h1></div>
+      <div className="split">
+        <section className="card"><h2>Preferences</h2><ActionForm key={user.weightUnit + user.goalKg} action={saveSettings} submit="Save settings">
+          <label>Weight unit<select name="weightUnit" defaultValue={user.weightUnit}><option value="lb">Pounds (lb)</option><option value="kg">Kilograms (kg)</option></select></label>
+          <label>Goal weight<input name="goal" inputMode="decimal" autoComplete="off" defaultValue={user.goalKg ? formatNumber(fromKg(user.goalKg, user.weightUnit), 1) : ""} /><small>Optional, in the unit selected above.</small></label>
+          <label>Timezone<select name="timezone" defaultValue={user.timezone}>{zones.map((z) => <option key={z}>{z}</option>)}</select></label>
+        </ActionForm></section>
+        <section className="card"><h2>Password</h2><ActionForm action={updatePassword} submit="Change password">
+          <input type="hidden" name="username" autoComplete="username" value={user.email} readOnly />
+          <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
+          <label>New password<input name="next" type="password" minLength={10} autoComplete="new-password" required /></label>
+        </ActionForm></section>
+      </div>
+      <section className="card"><h2>Your data</h2><p className="muted">Signed in as {user.email}. Download everything you&apos;ve entered as one file, which also works as a backup.</p><a className="btn quiet" href="/api/export" download>Download my data</a></section>
+    </>
+  );
+}

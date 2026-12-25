@@ -39,6 +39,8 @@ export function parseAmount(raw: string): number | null {
 
 const trim = (n: number, digits: number) => String(Number(n.toFixed(digits)));
 export const formatNumber = trim;
+/** Keeps trailing zeros, for columns that line up. */
+export const formatFixed = (n: number, digits: number) => n.toFixed(digits);
 /** Doses under 1 mg also show mcg so the two are never confused. */
 export function formatDose(mg: number): string {
   if (mg > 0 && mg < 0.001) return `${trim(mg * 1000, 4)} mcg`;
@@ -46,6 +48,9 @@ export function formatDose(mg: number): string {
   return mg < 1 ? `${main} (${trim(mg * 1000, 1)} mcg)` : main;
 }
 export const formatUnits = (u: number) => trim(u, 1);
+
+/** A volume to draw, flagged when no single 1 mL syringe can hold it. */
+export const formatDraw = (u: number) => `${formatUnits(u)} units${u > UNITS_PER_ML + 1e-9 ? " (more than a 100-unit syringe holds)" : ""}`;
 
 export type SyringeSize = 30 | 50 | 100;
 /** Usual spacing between printed marks. */
