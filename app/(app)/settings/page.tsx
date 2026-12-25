@@ -1,12 +1,18 @@
 import { saveSettings, updatePassword } from "@/app/actions";
+import { AccountPrompt } from "@/components/AccountPrompt";
 import { ActionForm } from "@/components/ActionForm";
 import { ThemePicker } from "@/components/ThemePicker";
 import { fromKg } from "@/lib/analysis";
 import { formatNumber } from "@/lib/dosing";
-import { requireUser } from "@/lib/session";
+import { currentUser } from "@/lib/session";
 export const metadata = { title: "Settings" };
 export default async function Settings() {
-  const { user } = await requireUser();
+  const user = await currentUser();
+  if (!user) return (
+    <><div className="title"><h1>Settings</h1></div>
+      <section className="card"><h2>Theme</h2><ThemePicker /></section>
+      <AccountPrompt title="More with an account" next="settings">Choose pounds or kilograms, set a goal weight, and download everything you&apos;ve entered.</AccountPrompt></>
+  );
   const zones = [...new Set([user.timezone, "UTC", ...Intl.supportedValuesOf("timeZone")])];
   return (
     <>

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO, NY, PAGES, TESTER, demoLogin, localDate, rows, signIn, userId } from "./helpers";
 
@@ -5,11 +6,17 @@ const status = (page: Page, text: string | RegExp) => expect(page.getByRole("sta
 const card = (page: Page, heading: string) => page.locator("section.card").filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
 
 test.describe("Accounts", () => {
-  test("SIT-01 Signed-out visitors see only the sign-in page", async ({ page, request }) => {
-    for (const path of PAGES) { await page.goto(path); await expect(page).toHaveURL(/\/login$/); }
+  test("SIT-01 Signed-out visitors start at sign-in, can open every tab, and see no one's data", async ({ page, request }) => {
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/login$/);
+    for (const [tab, heading] of [["Program", "Build your program"], ["Calculator", "Your mix"], ["Log", "Create an account to keep a log"], ["Settings", "More with an account"]]) {
+      await page.getByRole("navigation").getByRole("link", { name: tab }).click();
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(page.locator("body")).not.toContainText("@demo.test");
+    }
     for (const path of ["/api/export", "/api/reminders?program=1&time=09:00"]) expect((await request.get(path)).status()).toBe(401);
   });
-  test("SIT-02 The first real person can sign up, then sign-ups close", async ({ page }) => {
+  test("SIT-02 Anyone can sign up and sign out", async ({ page }) => {
     await page.goto("/signup");
     await page.locator("[name=email]").fill(TESTER.email);
     await page.locator("[name=password]").fill(TESTER.password);
@@ -17,9 +24,7 @@ test.describe("Accounts", () => {
     await expect(page.getByText("Set up your dose program")).toBeVisible();
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);
-    await page.goto("/signup");
-    await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByText("Create an account")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Create an account" })).toBeVisible();
   });
   test("SIT-03 Every example account signs in, and a wrong password doesn't", async ({ browser }) => {
     for (const who of DEMO) { const c = await browser.newContext(); await signIn(await c.newPage(), who); await c.close(); }
@@ -260,6 +265,100 @@ test.describe("Privacy", () => {
   });
 });
 
+test.describe("Without an account", () => {
+  const build = async (page: Page, peptide: string) => {
+    await page.goto("/program");
+    await page.locator("[name=peptide]").fill(peptide);
+    for (const [label, value] of [["Start at (mg)", "1"], ["Go up by (mg)", "1"], ["Every (weeks)", "2"], ["Stop at (mg)", "3"]]) await page.getByLabel(label).fill(value);
+    await page.getByRole("button", { name: "Fill in steps" }).click();
+  };
+  const fillLogin = async (page: Page, email: string, password: string) => {
+    await page.locator("[name=email]").fill(email);
+    await page.locator("[name=password]").fill(password);
+  };
+  const totals = () => rows("SELECT (SELECT count(*) FROM users) u, (SELECT count(*) FROM programs) p, (SELECT count(*) FROM doses) d")[0];
+
+  test("SIT-20 A visitor can build a program and download reminders, and nothing is stored", async ({ page }) => {
+    const before = totals();
+    await build(page, "Retatrutide");
+    await expect(page.getByText("See all 6 dose days")).toBeVisible();
+    const get = async () => {
+      const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download reminders" }).click()]);
+      expect(file.suggestedFilename()).toBe("dose-reminders.ics");
+      return readFileSync(await file.path(), "utf8");
+    };
+    const quiet = await get();
+    expect(quiet.match(/BEGIN:VEVENT/g)).toHaveLength(6);
+    expect(quiet).toContain(`DTSTART:${localDate(NY).replaceAll("-", "")}T090000`);
+    expect(quiet).not.toMatch(/retatrutide|mg/i);
+    await page.getByLabel("Hide the peptide and dose").uncheck();
+    expect(await get()).toContain("SUMMARY:Dose day: Retatrutide 3 mg");
+    await page.locator("[name=startDate]").fill("2020-01-01");
+    await page.getByRole("button", { name: "Download reminders" }).click();
+    await status(page, "in the past");
+    await page.getByLabel("Step 1 dose").fill("1,5");
+    await page.getByRole("button", { name: "Download reminders" }).click();
+    await status(page, "Step 1: enter a dose");
+    expect(totals()).toEqual(before);
+    expect((await page.request.post("/api/reminders", { form: { time: "09:00" } })).status()).toBe(400);
+  });
+  test("SIT-21 Saving asks for an account, and the program comes along", async ({ page }) => {
+    await build(page, "Tirzepatide");
+    await page.getByRole("button", { name: "Save program" }).click();
+    await expect(page).toHaveURL(/\/signup\?next=program$/);
+    await page.goBack();
+    await expect(page.locator("[name=peptide]")).toHaveValue("Tirzepatide");
+    await expect(page.getByLabel("Step 3 dose")).toHaveValue("3");
+    await page.getByRole("button", { name: "Save program" }).click();
+    await fillLogin(page, "carry@sit.example", "only-for-sit-runs");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await status(page, "saved to your account");
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(card(page, "Tirzepatide")).toBeVisible();
+    const saved = rows("SELECT steps FROM programs WHERE user_id = ?", userId("carry@sit.example"));
+    expect(saved.map((r) => JSON.parse(String(r.steps)))).toEqual([[1, 2, 3].map((doseMg) => ({ doseMg, weeks: 2 }))]);
+    await page.reload();
+    await expect(page.getByText("saved to your account")).toHaveCount(0);
+  });
+  test("SIT-22 Signing in never replaces a program without asking", async ({ page }) => {
+    const mine = () => rows("SELECT * FROM programs WHERE user_id = ? ORDER BY id", userId("steady@demo.test"));
+    const before = mine();
+    await build(page, "retatrutide");
+    await page.getByRole("button", { name: "Save program" }).click();
+    await page.locator("main").getByRole("link", { name: "Sign in" }).click();
+    await expect(page.getByText("Sign in to save your program.")).toBeVisible();
+    const { email, password } = demoLogin("steady");
+    await fillLogin(page, email, password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const kept = card(page, "The program you built before signing in");
+    await expect(kept).toContainText("Saving it replaces the one you have");
+    expect(mine()).toEqual(before);
+    await kept.getByRole("button", { name: "Discard" }).click();
+    await expect(kept).toHaveCount(0);
+    await page.reload();
+    await expect(card(page, "Retatrutide")).toBeVisible();
+    await expect(kept).toHaveCount(0);
+    expect(mine()).toEqual(before);
+  });
+  test("SIT-23 The calculator works without an account, and the log leads to one", async ({ page }) => {
+    await page.goto("/calculator");
+    await page.getByLabel("Peptide in the vial").fill("10");
+    await page.getByLabel("Bac water added").fill("2");
+    await page.getByLabel("Drawn on the syringe").fill("20");
+    await expect(page.locator(".hero")).toHaveText("1 mg");
+    await expect(page.getByRole("button", { name: "Save vial" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Create an account to save" })).toBeVisible();
+    await page.goto("/log");
+    await page.getByRole("link", { name: "Create an account" }).click();
+    await fillLogin(page, "logger@sit.example", "only-for-sit-runs");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page).toHaveURL(/\/log$/);
+    await expect(page.getByRole("button", { name: "Save day" })).toBeVisible();
+    await page.goto("/login?next=https://example.com");
+    await expect(page).toHaveURL("http://localhost:3200/");
+  });
+});
+
 test.describe("Look and settings", () => {
   test("SIT-17 Units and theme changes apply and stick", async ({ page }) => {
     await signIn(page, "plateau");
@@ -278,12 +377,12 @@ test.describe("Look and settings", () => {
   test("SIT-18 Every page fits a phone and a computer without errors", async ({ browser }) => {
     test.setTimeout(120_000);
     const problems: string[] = [];
-    for (const who of DEMO) {
+    for (const who of [...DEMO, "visitor"] as const) {
       const page = await (await browser.newContext({ baseURL: "http://localhost:3200" })).newPage();
       page.on("pageerror", (e) => problems.push(`${who}: ${e.message}`));
       page.on("console", (m) => { if (m.type() === "error") problems.push(`${who} ${page.url()}: ${m.text()}`); });
-      await signIn(page, who);
-      for (const width of [375, 1200]) for (const path of PAGES) {
+      if (who !== "visitor") await signIn(page, who);
+      for (const width of [375, 1200]) for (const path of who === "visitor" ? [...PAGES, "/signup"] : PAGES) {
         await page.setViewportSize({ width, height: 800 });
         await page.goto(path);
         await expect(page.locator("main")).toBeVisible();

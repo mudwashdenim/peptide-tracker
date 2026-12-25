@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { deleteDay, deleteDose, saveDay } from "@/app/actions";
+import { AccountPrompt } from "@/components/AccountPrompt";
 import { ActionForm } from "@/components/ActionForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { DoseForm } from "@/components/DoseForm";
@@ -8,12 +9,19 @@ import { colorVar, peptideColor } from "@/lib/colors";
 import { addDays, formatDate, isDate, relativeDay } from "@/lib/dates";
 import { formatDose, formatNumber } from "@/lib/dosing";
 import { EFFECTS } from "@/lib/options";
-import { requireUser } from "@/lib/session";
+import { db } from "@/lib/db";
+import { currentUser } from "@/lib/session";
+import { storeFor } from "@/lib/store";
 import { overview, samePeptide } from "@/lib/view";
 export const metadata = { title: "Log" };
 
 export default async function Log({ searchParams }: { searchParams: Promise<{ date?: string; peptide?: string }> }) {
-  const { user, store } = await requireUser();
+  const user = await currentUser();
+  if (!user) return (
+    <><div className="title"><h1>Log</h1></div>
+      <AccountPrompt title="Create an account to keep a log" next="log">Your weight, doses, side effects and notes are saved for each day, and your charts are built from them.</AccountPrompt></>
+  );
+  const store = storeFor(db(), user.id);
   const { today, doses, vials, programs, peptides } = overview(user, store);
   const { date: asked, peptide: wanted } = await searchParams;
   const date = typeof asked === "string" && isDate(asked) && asked <= today ? asked : today;

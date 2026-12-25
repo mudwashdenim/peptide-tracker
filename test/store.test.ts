@@ -22,9 +22,13 @@ describe("accounts", () => {
     endSession(db, token);
     expect(userForToken(db, token)).toBeNull();
   });
-  it("closes sign-ups after the first account, and ends sessions on password change", async () => {
-    expect(signupsOpen(openDb(":memory:"))).toBe(true);
-    expect(signupsOpen(db)).toBe(false);
+  it("keeps sign-ups open unless told to close them after the first account, and ends sessions on password change", async () => {
+    expect(signupsOpen(db)).toBe(true);
+    process.env.ALLOW_SIGNUPS = "false";
+    try {
+      expect(signupsOpen(openDb(":memory:"))).toBe(true);
+      expect(signupsOpen(db)).toBe(false);
+    } finally { delete process.env.ALLOW_SIGNUPS; }
     const { token } = createSession(db, a);
     expect(await changePassword(db, a, "nope", "new password")).toBe(false);
     expect(await changePassword(db, a, "correct horse", "new password")).toBe(true);

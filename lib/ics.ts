@@ -15,7 +15,7 @@ function fold(line: string): string {
 
 /** Times have no timezone on purpose, so 9:00 stays 9:00 wherever the phone is. */
 export function reminderCalendar(p: {
-  programId: number; peptide: string; doses: PlannedDose[]; time: string; discreet: boolean; now?: Date;
+  programId: number | string; peptide: string; doses: PlannedDose[]; time: string; discreet: boolean; now?: Date;
 }): string {
   const stamp = (p.now ?? new Date()).toISOString().replace(/[-:]|\.\d{3}/g, "");
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Peptide Tracker//EN", "CALSCALE:GREGORIAN"];

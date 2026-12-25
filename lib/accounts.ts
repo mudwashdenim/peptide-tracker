@@ -18,9 +18,9 @@ export async function checkPassword(pw: string, stored: string): Promise<boolean
   return timingSafeEqual(await scrypt(pw, salt, COST), key);
 }
 
-/** Open until the first real account exists. The example accounts from scripts/demo.ts don't count. */
+/** Open to anyone who can reach the site. With ALLOW_SIGNUPS=false, open only until the first real account exists. */
 export function signupsOpen(db: DatabaseSync): boolean {
-  return process.env.ALLOW_SIGNUPS === "true" || !db.prepare("SELECT 1 FROM users WHERE email NOT LIKE '%@demo.test' LIMIT 1").get();
+  return process.env.ALLOW_SIGNUPS !== "false" || !db.prepare("SELECT 1 FROM users WHERE email NOT LIKE '%@demo.test' LIMIT 1").get();
 }
 export async function createUser(db: DatabaseSync, u: { email: string; password: string; timezone: string }): Promise<number> {
   const hash = await hashPassword(u.password);

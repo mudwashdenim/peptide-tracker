@@ -7,17 +7,27 @@ import { isDate, isTimezone, todayIn } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { parseAmount, toMg, type MassUnit } from "@/lib/dosing";
 import { EFFECTS, SITES } from "@/lib/options";
-import type { Step } from "@/lib/schedule";
+import { NEXT, NUMBER, nextFrom, parseProgram, planFromJson } from "@/lib/program";
 import { requireUser, startSession, stopSession } from "@/lib/session";
+import { storeFor } from "@/lib/store";
 
 export type Result = { error?: string; ok?: string; confirm?: boolean };
 
 const text = (f: FormData, k: string, max = 500) => String(f.get(k) ?? "").trim().slice(0, max);
 const unitOf = (f: FormData, k = "unit"): MassUnit => (f.get(k) === "mcg" ? "mcg" : "mg");
-const NUMBER = "Use a plain number like 2.5, with a dot and no commas.";
 const done = (ok: string): Result => { revalidatePath("/", "layout"); return { ok }; };
 
 /* Accounts */
+/** Starts the session, brings along a program built before signing in, and goes where they were headed. */
+async function enter(userId: number, f: FormData): Promise<never> {
+  await startSession(userId);
+  const store = storeFor(db(), userId), plan = planFromJson(text(f, "program", 10_000));
+  // Never replaces a program that's already there. The program page asks about that one.
+  if (plan && !store.programs().some((p) => p.peptide.toLowerCase() === plan.peptide.toLowerCase())) store.saveProgram(plan);
+  const next = nextFrom(f.get("next"));
+  revalidatePath("/", "layout");
+  redirect(next ? NEXT[next] : "/");
+}
 export async function signUp(f: FormData): Promise<Result> {
   if (!signupsOpen(db())) return { error: "Sign-ups are closed on this site." };
   const email = text(f, "email", 200), password = String(f.get("password") ?? ""), tz = text(f, "timezone", 80);
@@ -26,8 +36,7 @@ export async function signUp(f: FormData): Promise<Result> {
   let id: number;
   try { id = await createUser(db(), { email, password, timezone: isTimezone(tz) ? tz : "UTC" }); }
   catch { return { error: "That email can't be used. Try signing in instead." }; }
-  await startSession(id);
-  redirect("/");
+  return enter(id, f);
 }
 export async function signIn(f: FormData): Promise<Result> {
   const email = text(f, "email", 200), password = String(f.get("password") ?? "").slice(0, 200);
@@ -35,10 +44,9 @@ export async function signIn(f: FormData): Promise<Result> {
   const id = await verifyLogin(db(), email, password);
   recordLogin(email, id !== null);
   if (id === null) return { error: "That email and password don't match." };
-  await startSession(id);
-  redirect("/");
+  return enter(id, f);
 }
-export async function signOut() { await stopSession(); redirect("/login"); }
+export async function signOut() { await stopSession(); revalidatePath("/", "layout"); redirect("/login"); }
 
 export async function updatePassword(f: FormData): Promise<Result> {
   const { user } = await requireUser();
@@ -114,20 +122,9 @@ export async function deleteVial(f: FormData) {
 /* Program */
 export async function saveProgram(f: FormData): Promise<Result> {
   const { store } = await requireUser();
-  const peptide = text(f, "peptide", 40), startDate = text(f, "startDate"), intervalDays = Number(text(f, "intervalDays"));
-  if (!peptide) return { error: "Enter a peptide name." };
-  if (!isDate(startDate)) return { error: "Pick a start date." };
-  if (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 30) return { error: "Days between doses must be 1 to 30." };
-  const doses = f.getAll("dose").map(String), weeks = f.getAll("weeks").map(String), unit = unitOf(f);
-  if (!doses.length || doses.length > 52) return { error: "Add between 1 and 52 steps." };
-  const steps: Step[] = [];
-  for (let i = 0; i < doses.length; i++) {
-    const dose = parseAmount(doses[i]), w = Number(weeks[i]);
-    if (dose === null) return { error: `Step ${i + 1}: enter a dose. ${NUMBER}` };
-    if (!Number.isInteger(w) || w < 1 || w > 52) return { error: `Step ${i + 1}: weeks must be a whole number from 1 to 52.` };
-    steps.push({ doseMg: toMg(dose, unit), weeks: w });
-  }
-  store.saveProgram({ peptide, startDate, intervalDays, steps });
+  const { plan, error } = parseProgram(f);
+  if (error !== undefined) return { error };
+  store.saveProgram(plan);
   return done("Program saved.");
 }
 export async function deleteProgram(f: FormData) {

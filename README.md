@@ -24,7 +24,9 @@ npm install
 npm run app
 ```
 
-Open http://localhost:3000. The first visitor creates the account, and sign-ups then close. Set `ALLOW_SIGNUPS=true` to let others join.
+Open http://localhost:3000. The calculator, program builder and reminder downloads work without an account. Saving a program or keeping a log needs one.
+
+Anyone who can open the site can create an account. `npm run app` only answers on this computer. Set `ALLOW_SIGNUPS=false` to close sign-ups after the first account.
 
 ## Example accounts
 

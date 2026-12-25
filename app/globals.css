@@ -28,7 +28,8 @@ a { color: var(--accent-text); } small, .small { font-size: .85rem; } .muted, sm
 .card { background: var(--card); border-radius: 14px; padding: 22px; min-width: 0; }
 .card > h2, .card-head { margin-bottom: 14px; } .stack, .card form.stack { display: grid; gap: 16px; align-content: start; } .card > .muted + form, .card > .muted + .btn { margin-top: 16px; } .stack > h2 { margin: 0; }
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.auth { max-width: 400px; margin: 12vh auto; padding: 0 20px; display: grid; gap: 16px; } .auth .brand { color: var(--accent-text); }
+.prompt { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; } .after h3 { border-top: 1px solid var(--rule); padding-top: 18px; } .top .account { align-self: center; }
+.auth { width: 100%; max-width: 400px; margin: 5vh auto;  display: grid; gap: 16px; }
 label { display: grid; gap: 6px; font-weight: 500; font-size: .95rem; align-content: start; }
 input, select, textarea { font: inherit; font-weight: 400; color: inherit; background: var(--field); border: 1px solid var(--axis); border-radius: 10px; padding: 9px 12px; width: 100%; min-height: 46px; min-width: 0; }
 input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; accent-color: var(--accent); margin: 0; flex: none; }

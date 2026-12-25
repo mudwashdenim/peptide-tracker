@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { saveVial } from "@/app/actions";
 import { calculatorWarnings, concentration, doseFromUnits, formatDose, formatNumber, formatUnits, markSpacing, nearestMark, parseAmount, toMg, unitsForDose, type MassUnit, type SyringeSize } from "@/lib/dosing";
@@ -9,7 +10,7 @@ function UnitSelect({ value, onChange, label }: { value: MassUnit; onChange: (u:
   return <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as MassUnit)}><option>mg</option><option>mcg</option></select>;
 }
 
-export function Calculator({ today, peptide }: { today: string; peptide: string }) {
+export function Calculator({ today, peptide, canSave }: { today: string; peptide: string; canSave: boolean }) {
   const [vial, setVial] = useState(""), [vialUnit, setVialUnit] = useState<MassUnit>("mg");
   const [water, setWater] = useState("");
   const [mode, setMode] = useState<"units" | "dose">("units");
@@ -76,11 +77,12 @@ export function Calculator({ today, peptide }: { today: string; peptide: string 
         </section>
         <section className="card"><h2>Save as your current vial</h2>
           <p className="muted">Your log and overview will then show units beside each dose.</p>
-          <ActionForm action={saveVial} submit="Save vial">
+          {!canSave ? <div className="prompt"><Link className="btn quiet" href="/signup?next=calculator">Create an account to save</Link></div>
+          : <ActionForm action={saveVial} submit="Save vial">
             <input type="hidden" name="vial" value={vial} /><input type="hidden" name="unit" value={vialUnit} /><input type="hidden" name="water" value={water} />
             <div className="row"><label>Peptide<PeptideInput value={name} onChange={setName} /></label>
               <label>Mixed on<input type="date" name="mixedOn" defaultValue={today} max={today} required /></label></div>
-          </ActionForm>
+          </ActionForm>}
         </section>
       </>}
     </div>

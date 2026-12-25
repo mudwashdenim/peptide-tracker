@@ -13,6 +13,6 @@ const LINKS: [string, string, ReactNode][] = [
 export function Nav() {
   const path = usePathname();
   return <nav aria-label="Main">{LINKS.map(([href, label, icon]) =>
-    <Link key={href} href={href} className={href === "/log" ? "add" : undefined} aria-current={path === href ? "page" : undefined}>
+    <Link key={href} href={href} className={href === "/log" ? "add" : undefined} aria-current={path === href || (href === "/" && path === "/login") ? "page" : undefined}>
       <svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg><span>{label}</span></Link>)}</nav>;
 }

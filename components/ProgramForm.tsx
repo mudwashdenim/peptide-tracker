@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
-import { saveProgram } from "@/app/actions";
+import { useState, type ReactNode } from "react";
+import { saveProgram, type Result } from "@/app/actions";
 import { addDays, formatDate, isDate } from "@/lib/dates";
-import { formatNumber, parseAmount, type MassUnit } from "@/lib/dosing";
-import { rampSteps } from "@/lib/schedule";
-import type { Program } from "@/lib/store";
+import { formatDose, formatNumber, parseAmount, toMg, type MassUnit } from "@/lib/dosing";
+import { buildSchedule, rampSteps } from "@/lib/schedule";
+import type { NewProgram } from "@/lib/program";
 import { ActionForm } from "./ActionForm";
 import { PeptideInput } from "./PeptideInput";
 
@@ -12,9 +12,13 @@ type Row = { key: number; dose: string; weeks: string };
 let next = 0;
 const row = (dose = "", weeks = "4"): Row => ({ key: next++, dose, weeks });
 
-export function ProgramForm({ program, today }: { program?: Program; today: string }) {
+export function ProgramForm({ plan: program, today, action = saveProgram, onDone, check, after, preview }: {
+  plan?: NewProgram; today: string; action?: (f: FormData) => Promise<Result>; onDone?: () => void;
+  check?: (f: FormData) => Result; after?: ReactNode; preview?: boolean;
+}) {
   const [name, setName] = useState(program?.peptide ?? "Retatrutide");
   const [start, setStart] = useState(program?.startDate ?? today);
+  const [every, setEvery] = useState(String(program?.intervalDays ?? 7));
   const [unit, setUnit] = useState<MassUnit>("mg");
   const [rows, setRows] = useState<Row[]>(() => program?.steps.map((s) => row(formatNumber(s.doseMg, 6), String(s.weeks))) ?? [row()]);
   const [ramp, setRamp] = useState({ from: "", by: "", to: "", weeks: "4" });
@@ -29,12 +33,15 @@ export function ProgramForm({ program, today }: { program?: Program; today: stri
     setRampError("");
     setRows(steps.map((s) => row(formatNumber(s.doseMg, 6), String(s.weeks))));
   }
+  const steps = rows.map((r) => ({ doseMg: toMg(parseAmount(r.dose) ?? 0, unit), weeks: Number(r.weeks) }));
+  const valid = isDate(start) && Number(every) >= 1 && Number(every) <= 30 && Number.isInteger(Number(every)) && steps.every((s) => s.doseMg > 0 && Number.isInteger(s.weeks) && s.weeks >= 1 && s.weeks <= 52);
+  const days = preview && valid ? buildSchedule({ startDate: start, intervalDays: Number(every), steps }) : [];
   let offset = 0;
   return (
-    <ActionForm action={saveProgram} submit="Save program">
+    <ActionForm action={action} submit="Save program" onDone={onDone} check={check} after={after}>
       <div className="row"><label>Peptide<PeptideInput value={name} onChange={setName} /></label>
         <label>First dose day<input type="date" name="startDate" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
-        <label>Days between doses<input name="intervalDays" type="number" min={1} max={30} defaultValue={program?.intervalDays ?? 7} required /><small>7 is once a week.</small></label></div>
+        <label>Days between doses<input name="intervalDays" type="number" min={1} max={30} value={every} onChange={(e) => setEvery(e.target.value)} required /><small>7 is once a week.</small></label></div>
       <label className="narrow">Doses are in<select name="unit" value={unit} onChange={(e) => setUnit(e.target.value as MassUnit)}><option>mg</option><option>mcg</option></select></label>
       <fieldset><legend>Fill in steps for me</legend>
         <div className="row four">
@@ -56,6 +63,8 @@ export function ProgramForm({ program, today }: { program?: Program; today: stri
         })}</tbody></table></div>
       <div className="between"><button type="button" className="btn quiet" onClick={() => setRows([...rows, row("", rows.at(-1)?.weeks)])}>Add step</button>
         <span className="muted">{totalWeeks} weeks in total</span></div>
+      {days.length > 0 && <details><summary>See all {days.length} dose days</summary><div className="scroll tall"><table><thead><tr><th>Date</th><th>Step</th><th className="num">Dose</th></tr></thead>
+        <tbody>{days.map((d) => <tr key={d.date}><td className="nowrap">{formatDate(d.date)}</td><td>{d.step + 1}</td><td className="num">{formatDose(d.doseMg)}</td></tr>)}</tbody></table></div></details>}
     </ActionForm>
   );
 }

@@ -1,21 +1,32 @@
 import { deleteProgram } from "@/app/actions";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { CarriedProgram, GuestProgram } from "@/components/GuestProgram";
+import { ReminderFields } from "@/components/ReminderFields";
 import { ProgramForm } from "@/components/ProgramForm";
+import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { formatDose, formatUnits } from "@/lib/dosing";
-import { requireUser } from "@/lib/session";
+import { currentUser } from "@/lib/session";
 import type { ScheduleItem } from "@/lib/schedule";
-import type { Vial } from "@/lib/store";
+import { storeFor, type Vial } from "@/lib/store";
 import { overview, unitsWithVial } from "@/lib/view";
 export const metadata = { title: "Program" };
 const STATUS = { taken: "Taken", missed: "Not logged", due: "Today", upcoming: "Upcoming" };
 
 export default async function ProgramPage() {
-  const { user, store } = await requireUser();
+  const user = await currentUser();
+  if (!user) return (
+    <><div className="title"><h1>Program</h1></div>
+      <section className="card"><h2>Build your program</h2>
+        <p className="muted">Enter the doses and dates you&apos;ve decided on. This site doesn&apos;t suggest doses.</p>
+        <GuestProgram /></section></>
+  );
+  const store = storeFor(db(), user.id);
   const { today, programs } = overview(user, store);
   return (
     <>
       <div className="title"><h1>Program</h1></div>
+      <CarriedProgram programs={store.programs()} today={today} />
       {programs.map((p) => (
         <section key={p.id} className="card">
           <div className="card-head"><h2>{p.peptide}</h2><form action={deleteProgram}><input type="hidden" name="id" value={p.id} /><ConfirmButton question={`Delete the ${p.peptide} program? Logged doses stay.`}>Delete program</ConfirmButton></form></div>
@@ -25,10 +36,9 @@ export default async function ProgramPage() {
           <h3>Phone and computer reminders</h3>
           <p className="muted">Download your remaining dose days with an alert at the time you choose, then open the file in Apple, Google or Outlook Calendar. Put them in their own calendar so you can swap them if the program changes.</p>
           <form action="/api/reminders" method="get" className="inline"><input type="hidden" name="program" value={p.id} />
-            <label>Alert at<input type="time" name="time" defaultValue="09:00" required /></label>
-            <label className="check"><input type="checkbox" name="discreet" value="1" defaultChecked /> Hide the peptide and dose</label>
+            <ReminderFields />
             <button className="btn quiet">Download reminders</button></form>
-          <details><summary>Change this program</summary><ProgramForm key={JSON.stringify(p.steps) + p.startDate + p.intervalDays} program={p} today={today} /></details>
+          <details><summary>Change this program</summary><ProgramForm key={JSON.stringify(p.steps) + p.startDate + p.intervalDays} plan={p} today={today} /></details>
         </section>
       ))}
       <section className="card"><h2>{programs.length ? "Add another program" : "Set up your program"}</h2>
