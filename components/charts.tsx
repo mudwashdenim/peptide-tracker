@@ -4,7 +4,7 @@ import { dayNumber, formatDate, fromDayNumber } from "@/lib/dates";
 import { colorVar } from "@/lib/colors";
 import { formatDose, formatDoseShort, formatFixed, formatNumber } from "@/lib/dosing";
 
-function useWidth(min = 260) {
+export function useWidth(min = 260) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   useEffect(() => {

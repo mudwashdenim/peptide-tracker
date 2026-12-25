@@ -8,7 +8,7 @@ A private site for logging peptide doses alongside weight, built mainly around r
 
 The weights and doses pictured are made-up sample data.
 
-- **Calculator.** Vial amount and bac water in, dose per syringe unit out, or the other way round. It shows its working and warns about likely mg/mcg mix-ups.
+- **Calculator.** Vial amount and bac water in, dose per syringe unit out, or the other way round. A syringe and vial fill as you type, and you can drag the plunger. It shows its working and warns about likely mg/mcg mix-ups.
 - **Log.** Weight, side effects, notes and doses for each day.
 - **Program.** Your own doses and dates, stepped up every few weeks, with calendar reminders for dose days.
 - **Overview.** This week at a glance, your weight trend, doses taken and planned, and weight loss at each dose. Several peptides share the same charts, and each mix of peptides and doses counts as its own phase.

@@ -133,7 +133,7 @@ test.describe("Calculator", () => {
   test("SIT-09 Gives the right dose and units", async ({ page }) => {
     await signIn(page, TESTER);
     await page.goto("/calculator");
-    const [vial, water, amount] = [page.getByLabel("Peptide in the vial"), page.getByLabel("Bac water added"), page.locator(".split .row").nth(1).locator("input")];
+    const [vial, water, amount] = [page.getByLabel("Peptide in the vial"), page.getByLabel("Bac water added"), page.locator(".calc-in label").nth(2).locator("input")];
     const hero = page.locator(".hero");
     for (const [v, w, u, dose] of [["10", "2", "20", "1 mg"], ["5", "2", "10", "0.25 mg (250 mcg)"], ["12", "2.4", "40", "2 mg"], ["30", "3", "80", "8 mg"]]) {
       await vial.fill(v); await water.fill(w); await amount.fill(u);
@@ -148,6 +148,38 @@ test.describe("Calculator", () => {
     await amount.fill("2,5");
     await expect(page.getByText(/no commas/)).toBeVisible();
     await expect(hero).toHaveCount(0);
+  });
+  test("SIT-24 The syringe follows the numbers, and the numbers follow the plunger", async ({ page }) => {
+    await page.goto("/calculator");
+    const picture = (name: string | RegExp) => expect(page.getByRole("img", { name })).toBeVisible(), plunger = page.getByLabel("Drag to fill the syringe");
+    // How far the drawn liquid reaches, from the first mark to the last.
+    const filled = () => page.evaluate(() => {
+      const box = (e: Element) => e.getBoundingClientRect(), ticks = [...document.querySelectorAll(".syringe .tick")].map((t) => box(t).left), liquid = box(document.querySelector(".syringe .liquid")!);
+      return (liquid.right - ticks[0]) / (ticks.at(-1)! - ticks[0]);
+    });
+    await page.getByLabel("Drawn on the syringe").fill("50");
+    await picture("100-unit syringe. 50 units");
+    await expect(page.getByText("Enter what's in the vial and the water you added.")).toBeVisible();
+    await page.getByLabel("Peptide in the vial").fill("10");
+    await page.getByLabel("Bac water added").fill("2");
+    await picture("100-unit syringe. 50 units, 2.5 mg");
+    await expect.poll(filled).toBeCloseTo(0.5, 2);
+    await expect(page.getByText("4 full doses of this size")).toBeVisible();
+    await page.getByLabel("Syringe size").selectOption("30");
+    await picture("30-unit syringe. 50 units is more than it holds");
+    await page.getByLabel("Syringe size").selectOption("50");
+    await expect.poll(filled).toBeCloseTo(1, 2);
+    // A real drag to the middle of the barrel.
+    const left = (await page.locator(".syringe .tick").first().boundingBox())!, right = (await page.locator(".syringe .tick").last().boundingBox())!, y = left.y - 25;
+    await page.mouse.move(right.x, y); await page.mouse.down(); await page.mouse.move((left.x + right.x) / 2, y, { steps: 5 }); await page.mouse.up();
+    await expect(page.getByLabel("Drawn on the syringe")).toHaveValue("25");
+    await expect(page.locator(".hero")).toHaveText("1.25 mg");
+    await page.getByRole("button", { name: "Dose to units" }).click();
+    await expect(page.getByLabel("Dose you want")).toHaveValue("1.25");
+    await expect(page.locator(".hero")).toHaveText("25 units");
+    await plunger.press("ArrowRight");
+    await expect(page.getByLabel("Dose you want")).toHaveValue("1.3");
+    await expect(page.locator(".hero")).toHaveText("26 units");
   });
   test("SIT-10 A saved vial carries through to dosing and what's left", async ({ page }) => {
     await signIn(page, TESTER);

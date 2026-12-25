@@ -62,6 +62,15 @@ export function nearestMark(units: number, size: SyringeSize): number {
   return Math.round(units / step) * step;
 }
 
+/**
+ * How to draw the vial: how full it is, how much of it this draw takes, and how
+ * many draws it holds. Drawn as a 3 mL vial unless there is more water than that.
+ */
+export function vialPicture(waterMl: number, units: number) {
+  const capacity = [3, 5, 10, 20, 30].find((c) => waterMl <= c) ?? waterMl, draw = units / UNITS_PER_ML;
+  return { level: waterMl / capacity, draw: draw / capacity, doses: draw > 0 ? waterMl / draw : 0 };
+}
+
 export function calculatorWarnings(p: {
   vialMg: number; waterMl: number; units: number; doseMg: number; syringe: SyringeSize;
 }): string[] {

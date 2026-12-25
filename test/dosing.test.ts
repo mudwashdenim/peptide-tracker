@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculatorWarnings, concentration, doseFromUnits, formatDose, formatDraw, nearestMark, parseAmount, toMg, unitsForDose } from "@/lib/dosing";
+import { calculatorWarnings, concentration, doseFromUnits, formatDose, formatDraw, nearestMark, parseAmount, toMg, unitsForDose, vialPicture } from "@/lib/dosing";
 
 // Worked by hand: dose (mg) = vial mg / water mL * units / 100
 const examples = [
@@ -69,5 +69,13 @@ describe("warnings", () => {
     expect(calculatorWarnings({ ...ok, doseMg: 250, units: 5000 }).join()).toMatch(/whole vial.*100-unit/);
     expect(calculatorWarnings({ ...ok, units: 40, syringe: 30 }).join()).toMatch(/30-unit/);
     expect(calculatorWarnings({ ...ok, units: 3 }).join()).toMatch(/Under 5 units/);
+  });
+});
+
+describe("vial picture", () => {
+  it("is drawn to scale", () => {
+    expect(vialPicture(2, 20)).toEqual({ level: 2 / 3, draw: 0.2 / 3, doses: 10 });
+    expect(vialPicture(4, 50)).toEqual({ level: 0.8, draw: 0.1, doses: 8 });
+    expect(vialPicture(50, 0)).toEqual({ level: 1, draw: 0, doses: 0 });
   });
 });
