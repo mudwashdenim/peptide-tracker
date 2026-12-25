@@ -2,12 +2,16 @@
 
 A private site for logging peptide doses alongside weight, built mainly around retatrutide.
 
-![Overview with sample data](docs/overview.jpg)
+| Light | Dark |
+| --- | --- |
+| ![Overview in light mode, with sample data](docs/overview.jpg) | ![Overview in dark mode, with sample data](docs/overview-dark.jpg) |
+
+The weights and doses pictured are made-up sample data.
 
 - **Calculator.** Vial amount and bac water in, dose per syringe unit out, or the other way round. It shows its working and warns about likely mg/mcg mix-ups.
 - **Log.** Weight, side effects, notes and doses for each day.
 - **Program.** Your own doses and dates, stepped up every few weeks, with calendar reminders for dose days.
-- **Overview.** Weight over time, doses taken and planned, and weight loss at each dose.
+- **Overview.** This week at a glance, your weight trend, doses taken and planned, and weight loss at each dose.
 
 It is a personal log, not medical advice, and it never suggests a dose. Retatrutide is investigational and not FDA approved.
 
@@ -34,6 +38,8 @@ This assumes a U-100 insulin syringe, where 100 units is 1 mL. The code is in `l
 
 Weight loss at each dose is the slope of a line fitted through the weigh-ins while on that dose. It can't separate the dose from time on the drug, the dose before it, or diet.
 
+The trend line is smoothed weight, so a day of water weight barely moves it. It follows real changes a few days behind.
+
 ## Development
 
-`npm run dev` starts a development server, `npm test` runs the tests and `npm run typecheck` checks types. It uses Next.js and Node's built-in SQLite, with no paid or outside services. Every query is limited to the signed-in user in `lib/store.ts`.
+`npm run dev` starts a development server, `npm test` runs the tests and `npm run typecheck` checks types. It uses Next.js, Node's built-in SQLite, and the DM Sans and Archivo fonts (SIL Open Font License), with no paid or outside services. Every query is limited to the signed-in user in `lib/store.ts`.

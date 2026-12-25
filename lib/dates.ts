@@ -12,6 +12,12 @@ export const fromDayNumber = (n: number) => new Date(n * DAY).toISOString().slic
 export const addDays = (s: string, n: number) => fromDayNumber(dayNumber(s) + n);
 export const diffDays = (from: string, to: string) => dayNumber(to) - dayNumber(from);
 
+/** Monday to Sunday of the week containing `s`. */
+export function weekOf(s: string): string[] {
+  const n = dayNumber(s), monday = n - ((n + 3) % 7);
+  return Array.from({ length: 7 }, (_, i) => fromDayNumber(monday + i));
+}
+
 export function todayIn(timezone: string, now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }

@@ -25,7 +25,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ da
 
   return (
     <>
-      <div className="title"><h1>{date === today ? "Today" : formatDate(date)}</h1>
+      <div className="title"><div><p className="eyebrow">{formatDate(date, "long")}</p><h1>{date === today ? "Today" : formatDate(date, "short")}</h1></div>
         <div className="pager"><Link className="btn quiet" href={`/log?date=${addDays(date, -1)}`}>Previous day</Link>{date < today && <Link className="btn quiet" href={`/log?date=${addDays(date, 1)}`}>Next day</Link>}</div></div>
       <div className="split">
         <section className="card"><h2>How the day went</h2>

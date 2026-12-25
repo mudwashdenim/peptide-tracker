@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSchedule, matchSchedule, rampSteps } from "@/lib/schedule";
-import { addDays, isDate, todayIn } from "@/lib/dates";
+import { addDays, isDate, todayIn, weekOf } from "@/lib/dates";
 import { reminderCalendar } from "@/lib/ics";
 
 const plan = { startDate: "2026-03-01", intervalDays: 7, steps: [{ doseMg: 1, weeks: 4 }, { doseMg: 2, weeks: 4 }] };
@@ -38,6 +38,11 @@ describe("dates", () => {
     const now = new Date("2026-12-25T06:00:00Z");
     expect(todayIn("America/Los_Angeles", now)).toBe("2026-12-24");
     expect(todayIn("Asia/Tokyo", now)).toBe("2026-12-25");
+  });
+  it("runs weeks Monday to Sunday", () => {
+    expect(weekOf("2026-12-25")).toEqual(["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]);
+    expect(weekOf("2026-12-27")[0]).toBe("2026-12-21");
+    expect(weekOf("2026-12-28")[0]).toBe("2026-12-28");
   });
   it("rejects impossible dates", () => {
     expect(isDate("2026-02-30")).toBe(false);

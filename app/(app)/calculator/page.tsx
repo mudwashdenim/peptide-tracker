@@ -11,7 +11,7 @@ export default async function CalculatorPage() {
   const vials = store.vials();
   return (
     <>
-      <div className="title"><h1>Reconstitution calculator</h1></div>
+      <div className="title"><div><p className="eyebrow">Reconstitution</p><h1>Calculator</h1></div></div>
       <Calculator today={todayIn(user.timezone)} peptide={store.programs()[0]?.peptide ?? "Retatrutide"} />
       {vials.length > 0 && <section className="card"><h2>Current vials</h2>
         <div className="scroll"><table><thead><tr><th>Peptide</th><th>Mix</th><th className="num">mg per mL</th><th>Mixed</th><th className="num">Left, by your log</th><th /></tr></thead>

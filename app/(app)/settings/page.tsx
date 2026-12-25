@@ -1,5 +1,6 @@
 import { saveSettings, updatePassword } from "@/app/actions";
 import { ActionForm } from "@/components/ActionForm";
+import { ThemePicker } from "@/components/ThemePicker";
 import { fromKg } from "@/lib/analysis";
 import { formatNumber } from "@/lib/dosing";
 import { requireUser } from "@/lib/session";
@@ -10,6 +11,7 @@ export default async function Settings() {
   return (
     <>
       <div className="title"><h1>Settings</h1></div>
+      <section className="card"><h2>Theme</h2><ThemePicker /></section>
       <div className="split">
         <section className="card"><h2>Preferences</h2><ActionForm key={user.weightUnit + user.goalKg} action={saveSettings} submit="Save settings">
           <label>Weight unit<select name="weightUnit" defaultValue={user.weightUnit}><option value="lb">Pounds (lb)</option><option value="kg">Kilograms (kg)</option></select></label>

@@ -40,10 +40,10 @@ export default async function ProgramPage() {
 
 function Doses({ items, vial }: { items: ScheduleItem[]; vial?: Vial }) {
   return (
-    <div className="scroll tall"><table><thead><tr><th>Date</th><th>Step</th><th className="num">Dose</th><th className="num">Units, current vial</th><th>Status</th></tr></thead>
+    <div className="scroll tall"><table><thead><tr><th>Date</th><th className="wide">Step</th><th className="num">Dose</th><th className="num">Units</th><th>Status</th></tr></thead>
       <tbody>{items.map((i) => {
         const units = unitsWithVial(vial, i.doseMg);
-        return <tr key={i.date} className={i.status}><td className="nowrap">{formatDate(i.date)}</td><td>{i.step + 1}</td><td className="num">{formatDose(i.doseMg)}</td>
+        return <tr key={i.date} className={i.status}><td className="nowrap">{formatDate(i.date)}</td><td className="wide">{i.step + 1}</td><td className="num">{formatDose(i.doseMg)}</td>
           <td className="num">{units === null ? "–" : `${formatUnits(units)}${units > 100 ? ", over one syringe" : ""}`}</td><td>{STATUS[i.status]}{i.takenOn && i.takenOn !== i.date ? ` ${formatDate(i.takenOn, "short")}` : ""}</td></tr>;
       })}</tbody></table></div>
   );

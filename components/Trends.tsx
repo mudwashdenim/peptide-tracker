@@ -2,11 +2,11 @@
 import { useState } from "react";
 import { addDays, formatDate } from "@/lib/dates";
 import { formatDose, formatFixed, formatNumber } from "@/lib/dosing";
-import { fromKg, lossByDose, type WeightPoint, type WeightUnit } from "@/lib/analysis";
+import { fromKg, lossByDose, weightTrend, type WeightPoint, type WeightUnit } from "@/lib/analysis";
 import { DoseChart, RateBars, WeightChart } from "./charts";
 
 type Planned = { peptide: string; date: string; doseMg: number };
-const RANGES = [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["all", "All time"]] as const;
+const RANGES = [["7", "1W", "1 week"], ["30", "1M", "1 month"], ["90", "3M", "3 months"], ["180", "6M", "6 months"], ["365", "1Y", "1 year"], ["all", "All", "All time"]] as const;
 
 export function Trends({ weights, doses, planned, peptides, unit, today }: {
   weights: WeightPoint[]; doses: Planned[]; planned: Planned[]; peptides: string[]; unit: WeightUnit; today: string;
@@ -15,7 +15,8 @@ export function Trends({ weights, doses, planned, peptides, unit, today }: {
   const [peptide, setPeptide] = useState(peptides[0] ?? "");
   const from = range === "all" ? "" : addDays(today, -Number(range));
   const same = (d: Planned) => d.peptide.toLowerCase() === peptide.toLowerCase();
-  const points = weights.filter((w) => w.date >= from).map((w) => ({ date: w.date, value: fromKg(w.kg, unit) }));
+  const trend = weightTrend(weights);
+  const points = weights.map((w, i) => ({ date: w.date, value: fromKg(w.kg, unit), trend: fromKg(trend[i].kg, unit) })).filter((p) => p.date >= from);
   const taken = doses.filter(same);
   const bars = [
     ...taken.filter((d) => d.date >= from).map((d) => ({ ...d, planned: false })),
@@ -23,29 +24,33 @@ export function Trends({ weights, doses, planned, peptides, unit, today }: {
   ].sort((a, b) => a.date.localeCompare(b.date));
   const periods = lossByDose(taken, weights, today).map((p, i) => ({ ...p, key: `${i}` }));
   const rated = periods.filter((p) => p.lossKgPerWeek !== null);
-  const change = points.length > 1 ? points.at(-1)!.value - points[0].value : null;
+  const change = points.length > 1 ? points.at(-1)!.trend - points[0].trend : null;
 
   return (
     <>
+      <div className="title sub"><h2>Insights</h2>
       <div className="filters">
         <div className="seg" role="group" aria-label="Date range">
-          {RANGES.map(([k, l]) => <button key={k} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>)}
+          {RANGES.map(([k, l, name]) => <button key={k} aria-label={name} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>)}
         </div>
         {peptides.length > 1 && <select aria-label="Peptide" value={peptide} onChange={(e) => setPeptide(e.target.value)}>{peptides.map((p) => <option key={p}>{p}</option>)}</select>}
-      </div>
+      </div></div>
 
       <section className="card">
-        <div className="card-head"><h2>Weight</h2>
-          <p className="muted">{change === null ? unit : `${change > 0 ? "Up" : "Down"} ${formatNumber(Math.abs(change), 1)} ${unit} in this range`}</p></div>
+        <div className="card-head"><h2>Weight trend</h2>
+          <p className="legend"><i className="key line-key" /> Trend <i className="key line-key raw" /> Scale weight</p></div>
         {points.length ? <>
+          <dl className="stats"><div><dt>Trend</dt><dd>{formatNumber(points.at(-1)!.trend, 1)}<small>{unit}</small></dd></div>
+            <div><dt>Change</dt><dd>{change === null ? "–" : signed(change, 1)}{change !== null && <small>{unit}</small>}</dd></div></dl>
+          <p className="muted dates">{formatDate(points[0].date)} – {formatDate(points.at(-1)!.date)}</p>
           <WeightChart points={points} unit={unit} />
-          <details><summary>View as table</summary><div className="scroll"><table><thead><tr><th>Date</th><th className="num">Weight ({unit})</th></tr></thead>
-            <tbody>{[...points].reverse().map((p) => <tr key={p.date}><td>{formatDate(p.date)}</td><td className="num">{formatNumber(p.value, 1)}</td></tr>)}</tbody></table></div></details>
+          <details><summary>View as table</summary><div className="scroll"><table><thead><tr><th>Date</th><th className="num">Scale ({unit})</th><th className="num">Trend ({unit})</th></tr></thead>
+            <tbody>{[...points].reverse().map((p) => <tr key={p.date}><td>{formatDate(p.date)}</td><td className="num">{formatFixed(p.value, 1)}</td><td className="num">{formatFixed(p.trend, 1)}</td></tr>)}</tbody></table></div></details>
         </> : <p className="empty">No weigh-ins in this range. <a href="/log">Add today&apos;s weight</a></p>}
       </section>
 
       <section className="card">
-        <div className="card-head"><h2>Dose{peptide && `, ${peptide}`}</h2>
+        <div className="card-head"><h2>{peptide || "Dose"}</h2>
           <p className="legend">mg per dose <i className="key" style={{ marginLeft: 12 }} /> Taken <i className="key planned" /> Planned</p></div>
         {bars.length ? <>
           <DoseChart points={bars} />

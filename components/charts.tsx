@@ -3,15 +3,15 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { dayNumber, formatDate, fromDayNumber } from "@/lib/dates";
 import { formatDose, formatFixed, formatNumber } from "@/lib/dosing";
 
-function useWidth() {
+function useWidth(min = 260) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   useEffect(() => {
     if (!ref.current) return;
-    const o = new ResizeObserver(([e]) => setWidth(Math.max(260, e.contentRect.width)));
+    const o = new ResizeObserver(([e]) => setWidth(Math.max(min, e.contentRect.width)));
     o.observe(ref.current);
     return () => o.disconnect();
-  }, []);
+  }, [min]);
   return { ref, width };
 }
 function niceTicks(min: number, max: number, count = 4): number[] {
@@ -26,7 +26,7 @@ function dayTicks(from: number, to: number, width: number): number[] {
   const n = Math.min(Math.max(2, Math.floor(width / 110)), to - from + 1);
   return n < 2 ? [from] : Array.from({ length: n }, (_, i) => Math.round(from + ((to - from) * i) / (n - 1)));
 }
-const H = 240, PAD = { top: 20, right: 52, bottom: 28, left: 44 };
+const H = 240, PAD = { top: 12, right: 44, bottom: 30, left: 14 };
 
 function Tip({ x, width, children }: { x: number; width: number; children: ReactNode }) {
   return <div className="tip" style={x > width / 2 ? { right: width - x + 10 } : { left: x + 10 }}>{children}</div>;
@@ -38,8 +38,9 @@ function Frame({ width, ticks, y, days, x, label, children }: {
     <svg width={width} height={H} role="img" aria-label={label}>
       {ticks.map((t, i) => <g key={t}>
         <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} className={i ? "grid" : "axis"} />
-        <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end">{formatNumber(t, 3)}</text></g>)}
-      {days.map((d) => <text key={d} x={x(d)} y={H - 8} textAnchor="middle">{formatDate(fromDayNumber(d), "short")}</text>)}
+        <text x={width - PAD.right + 10} y={y(t) + 4}>{formatNumber(t, 3)}</text></g>)}
+      {days.map((d) => <line key={`t${d}`} x1={x(d)} x2={x(d)} y1={H - PAD.bottom} y2={H - PAD.bottom + 4} className="axis" />)}
+      {days.map((d, i) => <text key={d} x={x(d)} y={H - 8} textAnchor={i === 0 && x(d) < 30 ? "start" : "middle"}>{formatDate(fromDayNumber(d), "short")}</text>)}
       {children}
     </svg>
   );
@@ -66,28 +67,28 @@ function usePick(xs: number[]) {
   return { i: i !== null && i < xs.length ? i : null, props };
 }
 
-export function WeightChart({ points, unit }: { points: { date: string; value: number }[]; unit: string }) {
+export function WeightChart({ points, unit }: { points: { date: string; value: number; trend: number }[]; unit: string }) {
   const { ref, width } = useWidth();
   const days = points.map((p) => dayNumber(p.date));
   const from = days[0], to = Math.max(days.at(-1)!, from + 1);
   const x = (d: number) => PAD.left + ((d - from) / (to - from)) * (width - PAD.left - PAD.right);
-  const values = points.map((p) => p.value);
-  const ticks = niceTicks(Math.min(...values) - 0.5, Math.max(...values) + 0.5);
+  const values = points.map((p) => p.value), trend = points.map((p) => p.trend), both = [...values, ...trend];
+  const ticks = niceTicks(Math.min(...both) - 0.5, Math.max(...both) + 0.5);
   const y = (v: number) => H - PAD.bottom - ((v - ticks[0]) / (ticks.at(-1)! - ticks[0])) * (H - PAD.top - PAD.bottom);
   const xs = days.map(x);
   const { i, props } = usePick(xs);
   const last = points.length - 1;
   return (
     <div ref={ref} className="chart" {...props} aria-label="Weight chart. Use the arrow keys to read each weigh-in.">
-      <Frame width={width} ticks={ticks} y={y} days={dayTicks(from, to, width)} x={x} label={`Weight from ${formatNumber(values[0], 1)} to ${formatNumber(values[last], 1)} ${unit}`}>
+      <Frame width={width} ticks={ticks} y={y} days={dayTicks(from, to, width)} x={x} label={`Weight trend from ${formatNumber(trend[0], 1)} to ${formatNumber(trend[last], 1)} ${unit}`}>
         {i !== null && <line x1={xs[i]} x2={xs[i]} y1={PAD.top} y2={H - PAD.bottom} className="axis" />}
-        <polyline points={points.map((p, k) => `${xs[k]},${y(p.value)}`).join(" ")} className="line" />
-        {points.length <= 20 && points.map((p, k) => <circle key={p.date} cx={xs[k]} cy={y(p.value)} r={4} className="dot" />)}
-        <circle cx={xs[last]} cy={y(values[last])} r={5} className="dot" />
-        <text x={xs[last] + 10} y={y(values[last]) + 4} className="strong">{formatNumber(values[last], 1)}</text>
-        {i !== null && <circle cx={xs[i]} cy={y(values[i])} r={5} className="dot" />}
+        <polyline points={values.map((v, k) => `${xs[k]},${y(v)}`).join(" ")} className="line raw" />
+        <polyline points={trend.map((v, k) => `${xs[k]},${y(v)}`).join(" ")} className="line" />
+        {points.length <= 20 && trend.map((v, k) => <circle key={k} cx={xs[k]} cy={y(v)} r={4} className="dot" />)}
+        <circle cx={xs[last]} cy={y(trend[last])} r={4.5} className="dot" />
+        {i !== null && <circle cx={xs[i]} cy={y(trend[i])} r={5} className="dot on" />}
       </Frame>
-      {i !== null && <Tip x={xs[i]} width={width}><b>{formatNumber(values[i], 1)} {unit}</b><span>{formatDate(points[i].date)}</span></Tip>}
+      {i !== null && <Tip x={xs[i]} width={width}><b>{formatNumber(trend[i], 1)} {unit}</b><span>Scale {formatNumber(values[i], 1)} {unit}</span><span>{formatDate(points[i].date)}</span></Tip>}
     </div>
   );
 }
@@ -96,7 +97,7 @@ export function DoseChart({ points }: { points: { date: string; doseMg: number; 
   const { ref, width } = useWidth();
   const days = points.map((p) => dayNumber(p.date));
   const from = days[0], to = Math.max(days.at(-1)!, from + 1);
-  const x = (d: number) => PAD.left + 14 + ((d - from) / (to - from)) * (width - PAD.left - PAD.right - 14);
+  const x = (d: number) => PAD.left + 14 + ((d - from) / (to - from)) * (width - PAD.left - PAD.right - 28);
   const ticks = niceTicks(0, Math.max(...points.map((p) => p.doseMg)));
   const y = (v: number) => H - PAD.bottom - (v / ticks.at(-1)!) * (H - PAD.top - PAD.bottom);
   const xs = days.map(x);
@@ -136,4 +137,15 @@ export function RateBars({ rows, unit }: { rows: { key: string; label: string; r
       })}
     </div>
   );
+}
+
+/** A small line for cards, with the hollow markers used across the site. */
+export function Spark({ values }: { values: number[] }) {
+  const { ref, width } = useWidth(80);
+  if (values.length < 2) return <div ref={ref} className="spark" />;
+  const min = Math.min(...values), span = Math.max(...values) - min || 1;
+  const at = values.map((v, i) => [6 + (i / (values.length - 1)) * (width - 12), 38 - ((v - min) / span) * 28]);
+  return <div ref={ref} className="spark" aria-hidden="true"><svg width={width} height={46}>
+    <polyline points={at.map((p) => p.join(",")).join(" ")} className="line" />
+    {at.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={3.5} className="dot" />)}</svg></div>;
 }

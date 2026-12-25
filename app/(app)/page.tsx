@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Spark } from "@/components/charts";
 import { Trends } from "@/components/Trends";
-import { fromKg } from "@/lib/analysis";
+import { WeekStrip } from "@/components/WeekStrip";
+import { fromKg, weightTrend } from "@/lib/analysis";
 import { formatDate, relativeDay } from "@/lib/dates";
 import { formatDose, formatDraw, formatNumber } from "@/lib/dosing";
 import { requireUser } from "@/lib/session";
@@ -16,9 +18,15 @@ export default async function Overview() {
   const seen = new Map([...programs, ...doses].map((x) => [x.peptide.toLowerCase(), x.peptide]));
   const peptides = [...seen.values()].sort((a, b) => Number(b.toLowerCase() === "retatrutide") - Number(a.toLowerCase() === "retatrutide"));
 
+  const planned = programs.flatMap((p) => p.items.filter((i) => i.status === "due" || i.status === "upcoming").map((i) => ({ peptide: p.peptide, date: i.date, doseMg: i.doseMg })));
+  const recent = weightTrend(weights).slice(-7).map((w) => w.kg);
+  const total = first && user.goalKg ? first.kg - user.goalKg : 0;
+  const progress = total > 0 ? Math.min(1, Math.max(0, lost / total)) : null;
+
   return (
     <>
-      <div className="title"><h1>{formatDate(today, "long")}</h1><Link href="/log" className="btn">Log today</Link></div>
+      <div className="title"><div><p className="eyebrow">{formatDate(today, "long")}</p><h1>Overview</h1></div><Link href="/log" className="btn">Log today</Link></div>
+      <WeekStrip today={today} weighed={new Set(weights.map((w) => w.date))} taken={doses} planned={planned} />
       {programs.map((p) => {
         const item = p.due ?? p.next, units = item && unitsWithVial(p.vial, item.doseMg);
         return (
@@ -37,14 +45,19 @@ export default async function Overview() {
       {!programs.length && <section className="card next"><div><p className="next-main">Set up your dose program</p><p className="muted">Enter your own doses and dates to see what&apos;s next and get reminders.</p></div><Link className="btn quiet" href="/program">Set up program</Link></section>}
 
       <div className="tiles">
-        <div className="card tile"><span>Current weight</span><b>{last ? show(last.kg) : "–"}<small>{last && unit}</small></b><em>{last ? relativeDay(last.date, today) : "No weigh-ins yet"}</em></div>
-        <div className="card tile"><span>{lost < 0 ? "Gained" : "Lost"} so far</span><b>{first ? show(Math.abs(lost)) : "–"}<small>{first && unit}</small></b><em>{first ? `${formatNumber((Math.abs(lost) / first.kg) * 100, 1)}% since ${formatDate(first.date, "short")}` : "Starts with your first weigh-in"}</em></div>
-        <div className="card tile"><span>To goal</span><b>{user.goalKg && last ? show(Math.max(0, last.kg - user.goalKg)) : "–"}<small>{user.goalKg && last ? unit : ""}</small></b><em>{user.goalKg ? `Goal ${show(user.goalKg)} ${unit}` : <Link href="/settings">Set a goal</Link>}</em></div>
+        <div className="card tile"><h3>Weight</h3><em>{last ? relativeDay(last.date, today) : "No weigh-ins yet"}</em><Spark values={recent} />
+          <b>{last ? show(last.kg) : "–"}<small>{last && unit}</small></b></div>
+        <div className="card tile"><h3>{lost < 0 ? "Gained" : "Lost"} so far</h3><em>{first ? `Since ${formatDate(first.date, "short")}` : "From your first weigh-in"}</em>
+          <p className="big">{first ? `${formatNumber((Math.abs(lost) / first.kg) * 100, 1)}%` : ""}</p>
+          <b>{first ? show(Math.abs(lost)) : "–"}<small>{first && unit}</small></b></div>
+        <div className="card tile"><h3>Goal progress</h3><em>{user.goalKg ? `Goal ${show(user.goalKg)} ${unit}` : <Link href="/settings">Set a goal</Link>}</em>
+          <div className="meter">{progress !== null && <i style={{ width: `${progress * 100}%` }} />}</div>
+          <b>{user.goalKg && last ? show(Math.max(0, last.kg - user.goalKg)) : "–"}<small>{user.goalKg && last ? `${unit} to go` : ""}</small></b></div>
       </div>
 
       <Trends weights={weights} unit={unit} today={today} peptides={peptides}
         doses={doses.map(({ peptide, date, doseMg }) => ({ peptide, date, doseMg }))}
-        planned={programs.flatMap((p) => p.items.filter((i) => i.status === "due" || i.status === "upcoming").map((i) => ({ peptide: p.peptide, date: i.date, doseMg: i.doseMg })))} />
+        planned={planned} />
     </>
   );
 }

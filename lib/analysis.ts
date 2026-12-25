@@ -7,6 +7,18 @@ export type WeightUnit = "lb" | "kg";
 export const fromKg = (kg: number, unit: WeightUnit) => (unit === "lb" ? kg / KG_PER_LB : kg);
 export const toKg = (n: number, unit: WeightUnit) => (unit === "lb" ? n * KG_PER_LB : n);
 
+/** Days for a change in weight to mostly show up in the trend. */
+const TREND_DAYS = 5;
+/** Smoothed weight. Each weigh-in pulls the trend toward it, more after a longer gap, so daily water swings fade out. */
+export function weightTrend(points: WeightPoint[]): WeightPoint[] {
+  let kg = 0, last = "";
+  return points.map((p) => {
+    kg = last ? kg + (p.kg - kg) * (1 - Math.exp(-diffDays(last, p.date) / TREND_DAYS)) : p.kg;
+    last = p.date;
+    return { date: p.date, kg };
+  });
+}
+
 export type DosePeriod = {
   doseMg: number;
   start: string;
