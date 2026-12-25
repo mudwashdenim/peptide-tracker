@@ -96,3 +96,10 @@ td.num { white-space: nowrap; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .tile { padding: 14px 14px 10px; } .tile:last-child { grid-column: 1 / -1; grid-template-rows: auto auto 34px auto; }
   .history li { grid-template-columns: minmax(0, 1fr); gap: 4px; } .rate { grid-template-columns: 96px minmax(0, 1fr) 48px; } th { white-space: nowrap; } .seg.range { width: 100%; } .seg.range button { flex: 1; padding: 8px 0; } .phases .rate { grid-template-columns: minmax(0, 1fr) 52px; } .phases .rate-label { grid-column: 1 / -1; } .stats { gap: 32px; } .hero { font-size: 2.1rem; } .calc-in { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } .calc-in .joined select { min-width: 0; width: 72px; padding-inline: 8px; } .calc-in .joined em { padding: 0 10px; } .calc-in > label > select { padding-inline: 8px 2px; } .calc-top .seg { width: 100%; } .calc-top .seg button { flex: 1; } .picture { grid-template-columns: minmax(0, 1fr); gap: 18px; } .readout { min-height: 70px; } .in-vial { grid-template-columns: 104px minmax(0, 1fr); justify-items: start; align-items: center; text-align: left; gap: 18px; }
 }
+/* Slow waves behind the opening screens */
+.backdrop { position: absolute; inset: 0 0 auto; height: 480px; z-index: -1; overflow: hidden; pointer-events: none; mask-image: linear-gradient(#000 45%, transparent); }
+.backdrop.full { position: fixed; inset: 0; height: auto; mask-image: linear-gradient(transparent 20%, #000 60%); }
+.backdrop svg { position: absolute; left: 0; bottom: 0; width: max(200%, 2000px); height: 100%; animation: drift 46s linear infinite; will-change: transform; } .backdrop svg:nth-child(2) { animation-duration: 64s; animation-direction: reverse; } .backdrop svg:nth-child(3) { animation-duration: 34s; }
+.backdrop .swell { fill: light-dark(rgb(232 89 12 / .04), rgb(76 141 255 / .08)); } .backdrop .crest { fill: none; stroke: light-dark(rgb(232 89 12 / .28), rgb(76 141 255 / .45)); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+@keyframes drift { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .backdrop svg { animation: none; } }

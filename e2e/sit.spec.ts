@@ -406,6 +406,20 @@ test.describe("Look and settings", () => {
     await expect(page.getByText("Goal 75 kg")).toBeVisible();
     await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
   });
+  test("SIT-25 The opening screens move gently, and hold still for reduced motion", async ({ browser }) => {
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      const page = await (await browser.newContext({ baseURL: "http://localhost:3200", reducedMotion })).newPage();
+      const place = () => page.locator(".backdrop svg").first().evaluate((e) => e.getBoundingClientRect().left);
+      const moves = async () => { const a = await place(); await page.waitForTimeout(400); return Math.abs((await place()) - a) > 0.5; };
+      await page.goto("/login");
+      expect(await moves()).toBe(reducedMotion === "no-preference");
+      await signIn(page, "steady");
+      expect(await moves()).toBe(reducedMotion === "no-preference");
+      await page.goto("/log");
+      await expect(page.locator(".backdrop")).toHaveCount(0);
+      await page.context().close();
+    }
+  });
   test("SIT-18 Every page fits a phone and a computer without errors", async ({ browser }) => {
     test.setTimeout(120_000);
     const problems: string[] = [];

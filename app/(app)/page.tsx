@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Backdrop } from "@/components/Backdrop";
 import { Spark } from "@/components/charts";
 import { Trends } from "@/components/Trends";
 import { WeekStrip } from "@/components/WeekStrip";
@@ -23,6 +24,7 @@ export default async function Overview() {
 
   return (
     <>
+      <Backdrop />
       <div className="title"><div><p className="eyebrow">{formatDate(today, "long")}</p><h1>Overview</h1></div><Link href="/log" className="btn">Log today</Link></div>
       <WeekStrip today={today} weighed={new Set(weights.map((w) => w.date))} taken={doses} planned={planned} peptides={peptides} />
       {programs.map((p) => {

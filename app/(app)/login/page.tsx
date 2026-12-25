@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Backdrop } from "@/components/Backdrop";
 import { AuthForm } from "@/components/AuthForm";
 import { signupsOpen } from "@/lib/accounts";
 import { db } from "@/lib/db";
@@ -11,6 +12,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   if (await currentUser()) redirect(next ? NEXT[next] : "/");
   return (
     <div className="auth">
+      <Backdrop full />
       <h1>Sign in</h1>
       {next === "program" && <p className="muted">Sign in to save your program.</p>}
       <div className="card"><AuthForm mode="in" next={next} /></div>
