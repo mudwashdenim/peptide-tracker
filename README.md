@@ -36,6 +36,13 @@ Anyone who can open the site can create an account. `npm run app` only answers o
 
 Entries are stored in `data/tracker.db` on the computer running the site. Git ignores that folder, so health data never reaches GitHub, and GitHub is **not a backup**. Use Settings, "Download my data", or copy the `data` folder while the site is stopped.
 
+## Safety
+
+- Every query is limited to the signed-in user, and every action is tested against another person's entries.
+- Passwords are stored as scrypt hashes. Sign-in, sign-up and password changes have attempt limits, kept in the database.
+- Limits by visitor use the address the hosting provider reports, so put the site behind a proxy that sets `X-Forwarded-For`.
+- Pages may only load this site's own files, and nothing is sent anywhere else.
+
 ## The math
 
     dose (mg) = vial (mg) ÷ water (mL) × units ÷ 100

@@ -58,6 +58,7 @@ export function storeFor(db: DatabaseSync, userId: number) {
     addVial(v: { peptide: string; vialMg: number; waterMl: number; mixedOn: string }) {
       run("INSERT INTO vials (user_id, peptide, vial_mg, water_ml, mixed_on) VALUES (?,?,?,?,?)", userId, v.peptide, v.vialMg, v.waterMl, v.mixedOn);
     },
+    vialCount: () => Number(all("SELECT count(*) AS n FROM vials WHERE user_id = ?", userId)[0].n),
     deleteVial(id: number) { run("DELETE FROM vials WHERE user_id = ? AND id = ?", userId, id); },
 
     programs: (): Program[] =>

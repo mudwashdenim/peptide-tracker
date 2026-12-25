@@ -3,7 +3,8 @@
 const DAY = 86_400_000;
 
 export function isDate(s: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  // A typo like 0026 or 20266 would stretch every chart, so only this century counts.
+  if (!/^20\d{2}-\d{2}-\d{2}$/.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
@@ -24,9 +25,10 @@ export function todayIn(timezone: string, now = new Date()): string {
 export function isTimezone(tz: string): boolean {
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
 }
-export function formatDate(s: string, style: "short" | "medium" | "long" = "medium"): string {
+export function formatDate(s: string, style: "short" | "medium" | "long" | "month" = "medium"): string {
   const o: Intl.DateTimeFormatOptions =
     style === "short" ? { month: "short", day: "numeric" }
+    : style === "month" ? { month: "short", year: "numeric" }
     : style === "medium" ? { month: "short", day: "numeric", year: "numeric" }
     : { weekday: "long", month: "long", day: "numeric" };
   return new Intl.DateTimeFormat("en-US", { ...o, timeZone: "UTC" }).format(new Date(`${s}T00:00:00Z`));

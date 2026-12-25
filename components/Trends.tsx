@@ -40,7 +40,7 @@ export function Trends({ weights, doses, planned, peptides, unit, today }: {
     <>
       <div className="title sub"><h2>Insights</h2>
         <div className="seg range" role="group" aria-label="Date range">
-          {RANGES.map(([k, l, name]) => <button key={k} aria-label={name} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>)}
+          {RANGES.map(([k, l, name]) => <button key={k} aria-label={`${l}, ${name}`} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>)}
         </div></div>
 
       <section className="card">
@@ -51,7 +51,7 @@ export function Trends({ weights, doses, planned, peptides, unit, today }: {
             <div><dt>Change</dt><dd>{change === null ? "–" : signed(change, 1)}{change !== null && <small>{unit}</small>}</dd></div></dl>
           <p className="muted dates">{formatDate(points[0].date)} – {formatDate(points.at(-1)!.date)}</p>
           <WeightChart points={points} unit={unit} lanes={spanLanes} />
-          <details><summary>View as table</summary><div className="scroll"><table><thead><tr><th>Date</th><th className="num">Scale ({unit})</th><th className="num">Trend ({unit})</th></tr></thead>
+          <details><summary>View as table</summary><div className="scroll" tabIndex={0}><table><thead><tr><th>Date</th><th className="num">Scale ({unit})</th><th className="num">Trend ({unit})</th></tr></thead>
             <tbody>{[...points].reverse().map((p) => <tr key={p.date}><td>{formatDate(p.date)}</td><td className="num">{formatFixed(p.value, 1)}</td><td className="num">{formatFixed(p.trend, 1)}</td></tr>)}</tbody></table></div></details>
         </> : <p className="empty">No weigh-ins in this range. <a href="/log">Add today&apos;s weight</a></p>}
       </section>
@@ -64,7 +64,7 @@ export function Trends({ weights, doses, planned, peptides, unit, today }: {
             onClick={() => setHidden(hidden.includes(l.peptide) ? hidden.filter((h) => h !== l.peptide) : [...hidden, l.peptide])}><i className="key" />{l.peptide}</button>)}</div>}
         {bars.length ? <>
           <DoseChart lanes={many ? shown : shown.map((l) => ({ ...l, color: "var(--accent)" }))} />
-          <details><summary>View as table</summary><div className="scroll"><table><thead><tr><th>Date</th>{many && <th>Peptide</th>}<th className="num">Dose</th><th>Status</th></tr></thead>
+          <details><summary>View as table</summary><div className="scroll" tabIndex={0}><table><thead><tr><th>Date</th>{many && <th>Peptide</th>}<th className="num">Dose</th><th>Status</th></tr></thead>
             <tbody>{bars.map((b, i) => <tr key={i}><td>{formatDate(b.date)}</td>{many && <td>{b.peptide}</td>}<td className="num">{formatDose(b.doseMg)}</td><td>{b.planned ? "Planned" : "Taken"}</td></tr>)}</tbody></table></div></details>
         </> : doseLanes.length ? <p className="empty">Pick a peptide above to see its doses.</p>
           : <p className="empty">No doses yet. <a href="/program">Set up your program</a> or <a href="/log">log a dose</a></p>}
@@ -74,7 +74,7 @@ export function Trends({ weights, doses, planned, peptides, unit, today }: {
         <div className="card-head"><h2>{many ? "Weight loss by phase" : "Weight loss at each dose"}</h2><p className="muted">{unit} per week, all time</p></div>
         {rated.length ? <RateBars unit={unit} rows={rated.map((p) => ({ key: p.start, label: mix(p), note: many ? `${formatDate(p.start, "short")} to ${formatDate(p.end, "short")}` : undefined, rate: fromKg(p.lossKgPerWeek!, unit), early: p.early }))} />
           : <p className="empty">This fills in once a dose has at least three weigh-ins across ten days or more.</p>}
-        {phases.length > 0 && <div className="scroll"><table>
+        {phases.length > 0 && <div className="scroll" tabIndex={0}><table>
           <thead><tr><th>{many ? "Phase" : "Dose"}</th><th>Dates</th><th className="num">Doses</th><th className="num">Weigh-ins</th><th className="num">Change</th><th className="num">Per week</th><th className="num">% of body weight per week</th></tr></thead>
           <tbody>{phases.map((p) => <tr key={p.start}>
             <td>{mix(p)}</td><td className="nowrap">{formatDate(p.start, "short")} to {formatDate(p.end, "short")}</td>

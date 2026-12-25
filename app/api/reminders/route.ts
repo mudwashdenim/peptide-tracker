@@ -14,6 +14,8 @@ const file = (p: Parameters<typeof reminderCalendar>[0]) => new Response(reminde
 
 /** Reminders for a program that isn't saved. No account needed, and nothing is stored. */
 export async function POST(req: Request) {
+  // A full 52-step form is about 2 KB.
+  if (!(Number(req.headers.get("content-length") ?? NaN) <= 50_000)) return new Response("That form is too large", { status: 413 });
   const f = await req.formData().catch(() => null);
   if (!f) return new Response("Send the program form", { status: 400 });
   const { plan, error } = parseProgram(f), time = String(f.get("time") ?? ""), today = String(f.get("today") ?? "");

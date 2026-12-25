@@ -5,8 +5,16 @@ import type { User } from "./store";
 
 const COST = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 const SESSION_DAYS = 30;
-const scrypt = (pw: string, salt: Buffer, o: ScryptOptions) =>
-  new Promise<Buffer>((res, rej) => scryptCb(pw, salt, 32, o, (e, k) => (e ? rej(e) : res(k))));
+// Each password check needs 128 MB for a moment, so only two run at once and the rest wait their turn.
+let running = 0;
+const waiting: (() => void)[] = [];
+export const tooBusy = () => waiting.length >= 40;
+async function scrypt(pw: string, salt: Buffer, o: ScryptOptions): Promise<Buffer> {
+  if (running >= 2) await new Promise<void>((go) => waiting.push(go));
+  else running++;
+  try { return await new Promise<Buffer>((res, rej) => scryptCb(pw, salt, 32, o, (e, k) => (e ? rej(e) : res(k)))); }
+  finally { const next = waiting.shift(); if (next) next(); else running--; }
+}
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export async function hashPassword(pw: string): Promise<string> {
@@ -58,18 +66,4 @@ export function userForToken(db: DatabaseSync, token: string, now = Date.now()):
                         WHERE s.token_hash = ? AND s.expires_at > ?`).get(digest(token), now) as
     { id: number; email: string; timezone: string; weight_unit: WeightUnit; goal_kg: number | null } | undefined;
   return r ? { id: r.id, email: r.email, timezone: r.timezone, weightUnit: r.weight_unit, goalKg: r.goal_kg } : null;
-}
-
-// Slows password guessing. Kept in memory, which is enough for one server.
-const failures = new Map<string, { count: number; until: number }>();
-export function loginBlocked(email: string, now = Date.now()): boolean {
-  const f = failures.get(email.toLowerCase());
-  return !!f && f.count >= 8 && f.until > now;
-}
-export function recordLogin(email: string, ok: boolean, now = Date.now()) {
-  const k = email.toLowerCase();
-  if (ok) return void failures.delete(k);
-  if (failures.size > 10_000) failures.clear();
-  const f = failures.get(k);
-  failures.set(k, { count: f && f.until > now ? f.count + 1 : 1, until: now + 15 * 60_000 });
 }

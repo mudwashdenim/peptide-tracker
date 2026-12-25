@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS programs (
   interval_days INTEGER NOT NULL CHECK (interval_days BETWEEN 1 AND 30), steps TEXT NOT NULL,
   UNIQUE (user_id, peptide)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, resets_at INTEGER NOT NULL) STRICT;
 `;
 
 export function openDb(path: string): DatabaseSync {

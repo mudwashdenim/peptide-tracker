@@ -51,7 +51,7 @@ export function ProgramForm({ plan: program, today, action = saveProgram, onDone
           <label>Stop at ({unit})<input inputMode="decimal" value={ramp.to} onChange={(e) => setRamp({ ...ramp, to: e.target.value })} /></label></div>
         <button type="button" className="btn quiet" onClick={fill}>Fill in steps</button>{rampError && <span className="msg error"> {rampError}</span>}
       </fieldset>
-      <div className="scroll"><table className="steps"><thead><tr><th>Step</th><th>Dose ({unit})</th><th>Weeks</th><th>Starts</th><th /></tr></thead><tbody>
+      <div className="scroll" tabIndex={0}><table className="steps"><thead><tr><th>Step</th><th>Dose ({unit})</th><th>Weeks</th><th>Starts</th><th /></tr></thead><tbody>
         {rows.map((r, i) => {
           const starts = isDate(start) ? formatDate(addDays(start, offset * 7)) : "";
           offset += Number(r.weeks) || 0;
@@ -63,7 +63,7 @@ export function ProgramForm({ plan: program, today, action = saveProgram, onDone
         })}</tbody></table></div>
       <div className="between"><button type="button" className="btn quiet" onClick={() => setRows([...rows, row("", rows.at(-1)?.weeks)])}>Add step</button>
         <span className="muted">{totalWeeks} weeks in total</span></div>
-      {days.length > 0 && <details><summary>See all {days.length} dose days</summary><div className="scroll tall"><table><thead><tr><th>Date</th><th>Step</th><th className="num">Dose</th></tr></thead>
+      {days.length > 0 && <details><summary>See all {days.length} dose days</summary><div className="scroll tall" tabIndex={0}><table><thead><tr><th>Date</th><th>Step</th><th className="num">Dose</th></tr></thead>
         <tbody>{days.map((d) => <tr key={d.date}><td className="nowrap">{formatDate(d.date)}</td><td>{d.step + 1}</td><td className="num">{formatDose(d.doseMg)}</td></tr>)}</tbody></table></div></details>}
     </ActionForm>
   );
