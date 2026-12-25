@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { changePassword, createUser, signupsOpen, tooBusy, verifyLogin } from "@/lib/accounts";
+import { changePassword, createUser, deleteUser, signupsOpen, tooBusy, verifyLogin } from "@/lib/accounts";
 import { toKg } from "@/lib/analysis";
 import { isDate, isTimezone, todayIn } from "@/lib/dates";
 import { db } from "@/lib/db";
@@ -66,6 +66,17 @@ export async function updatePassword(f: FormData): Promise<Result> {
   clear(db(), "password", String(user.id));
   await startSession(user.id);
   return { ok: "Password changed. Other devices were signed out." };
+}
+export async function deleteAccount(f: FormData): Promise<Result> {
+  const { user } = await requireUser();
+  if (f.get("sure") !== "on") return { error: "Tick the box to confirm." };
+  if (!allow(db(), "password", String(user.id))) return { error: TRY_LATER };
+  if (tooBusy()) return { error: BUSY };
+  if (!(await deleteUser(db(), user.id, String(f.get("password") ?? "").slice(0, 200)))) return { error: "That password is wrong. Nothing was deleted." };
+  clear(db(), "password", String(user.id));
+  await stopSession();
+  revalidatePath("/", "layout");
+  redirect("/login?deleted=1");
 }
 
 /* Daily log */

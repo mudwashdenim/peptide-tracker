@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
-import { changePassword, createSession, createUser, endSession, signupsOpen, userForToken, verifyLogin } from "@/lib/accounts";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { changePassword, createSession, createUser, deleteUser, endSession, signupsOpen, userForToken, verifyLogin } from "@/lib/accounts";
 import { openDb } from "@/lib/db";
 import { storeFor } from "@/lib/store";
 
@@ -57,4 +60,30 @@ describe("one user cannot see or touch another's data", () => {
     A.saveDay({ date: "2026-01-01", weightKg: null, effects: [], note: "" });
     expect(A.days()).toEqual([]);
   });
+});
+
+describe("deleting an account", () => {
+  it("needs the right password, then removes that person only, down to the bytes on disk", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tracker-")), path = join(dir, "t.db"), db = openDb(path);
+    try {
+      const gone = await createUser(db, { email: "leaving@example.test", password: "correct horse", timezone: "UTC" });
+      const stays = await createUser(db, { email: "staying@example.test", password: "correct horse", timezone: "UTC" });
+      for (const id of [gone, stays]) {
+        const s = storeFor(db, id);
+        s.saveDay({ date: "2026-01-01", weightKg: 90, effects: [], note: `SECRETNOTE${id}` });
+        s.saveProgram({ peptide: "Retatrutide", startDate: "2026-01-01", intervalDays: 7, steps: [{ doseMg: 1, weeks: 4 }] });
+        createSession(db, id);
+      }
+      expect(await deleteUser(db, gone, "wrong")).toBe(false);
+      expect(storeFor(db, gone).programs()).toHaveLength(1);
+      expect(await deleteUser(db, gone, "correct horse")).toBe(true);
+      for (const t of ["days", "programs", "sessions"]) expect(db.prepare(`SELECT DISTINCT user_id FROM ${t}`).all().map((r) => r.user_id)).toEqual([stays]);
+      expect(await verifyLogin(db, "leaving@example.test", "correct horse")).toBeNull();
+      expect(await verifyLogin(db, "staying@example.test", "correct horse")).toBe(stays);
+      const bytes = readdirSync(dir).map((f) => readFileSync(join(dir, f), "latin1")).join("");
+      expect(bytes).toContain(`SECRETNOTE${stays}`);
+      expect(bytes).not.toContain(`SECRETNOTE${gone}`);
+      expect(bytes).not.toContain("leaving@example.test");
+    } finally { db.close(); rmSync(dir, { recursive: true }); }
+  }, 20_000);
 });

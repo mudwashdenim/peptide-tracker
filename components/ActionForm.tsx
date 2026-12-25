@@ -3,10 +3,10 @@ import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import type { Result } from "@/app/actions";
 
 /** Runs a server action without clearing what was typed, and shows its result. */
-export function ActionForm({ action, submit, children, className, again = "Log it anyway", onDone, check, after }: {
+export function ActionForm({ action, submit, children, className, again = "Log it anyway", onDone, check, after, busy = "Saving…", danger }: {
   action: (f: FormData) => Promise<Result>; submit: string; children: ReactNode; className?: string; again?: string; onDone?: () => void;
   /** For a second button with its own formAction: checked first, then sent as an ordinary form. */
-  check?: (f: FormData) => Result; after?: ReactNode;
+  check?: (f: FormData) => Result; after?: ReactNode; busy?: string; danger?: boolean;
 }) {
   const [state, setState] = useState<Result>({});
   const [pending, start] = useTransition();
@@ -26,7 +26,7 @@ export function ActionForm({ action, submit, children, className, again = "Log i
       {children}
       {state.confirm && <label className="check"><input type="checkbox" name="again" /> {again}</label>}
       <div className="form-end">
-        <button className="btn" disabled={pending}>{pending ? "Saving…" : submit}</button>
+        <button className={danger ? "btn danger" : "btn"} disabled={pending}>{pending ? busy : submit}</button>
         <p role="status" className={state.error ? "msg error" : "msg"}>{state.error ?? state.ok}</p>
       </div>
       {after}

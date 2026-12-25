@@ -1,4 +1,4 @@
-import { saveSettings, updatePassword } from "@/app/actions";
+import { deleteAccount, saveSettings, updatePassword } from "@/app/actions";
 import { AccountPrompt } from "@/components/AccountPrompt";
 import { ActionForm } from "@/components/ActionForm";
 import { ThemePicker } from "@/components/ThemePicker";
@@ -31,6 +31,16 @@ export default async function Settings() {
         </ActionForm></section>
       </div>
       <section className="card"><h2>Your data</h2><p className="muted">Signed in as {user.email}. Download everything you&apos;ve entered as one file, which also works as a backup.</p><a className="btn quiet" href="/api/export" download>Download my data</a></section>
+      <section className="card"><h2>Delete account</h2>
+        <p className="muted">This permanently deletes your account and all your weigh-ins, doses, vials, programs and notes. It can&apos;t be undone, so download your data first if you might want it. Reminders you added to your calendar stay there until you delete them.</p>
+        <details className="erase"><summary>Delete my account</summary>
+          <ActionForm action={deleteAccount} submit="Delete everything" busy="Deleting…" danger>
+            <input type="hidden" name="username" autoComplete="username" value={user.email} readOnly />
+            <label>Your password<input name="password" type="password" autoComplete="current-password" required /></label>
+            <label className="check"><input type="checkbox" name="sure" required /> I understand this can&apos;t be undone</label>
+          </ActionForm>
+        </details>
+      </section>
     </>
   );
 }
