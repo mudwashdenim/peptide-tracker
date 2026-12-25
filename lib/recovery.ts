@@ -1,6 +1,6 @@
-import type { DatabaseSync } from "node:sqlite";
 import { createHash, randomInt } from "node:crypto";
-import { checkPassword, hashPassword } from "./accounts";
+import { hashPassword, passwordIs, setPassword } from "./accounts";
+import type { Db } from "./db";
 
 // A recovery code sets a new password without email. It works once, and only its hash is kept.
 // 20 letters and digits is 100 bits, far beyond guessing, so a plain hash is enough.
@@ -12,33 +12,31 @@ export const tidyCode = (s: string) => s.toUpperCase().replace(/O/g, "0").replac
 const digest = (code: string) => createHash("sha256").update(`recovery|${tidyCode(code)}`).digest("hex");
 
 /** Right after signing up or resetting, a first code can be made without typing the password again. */
-export function offerCode(db: DatabaseSync, userId: number, now = Date.now()) {
-  db.prepare("INSERT INTO recovery VALUES (?, NULL, NULL, ?) ON CONFLICT (user_id) DO UPDATE SET code_hash = NULL, made_at = NULL, free_until = excluded.free_until").run(userId, now + FREE_MS);
+export async function offerCode(db: Db, userId: number, now = Date.now()) {
+  await db.run("INSERT INTO recovery VALUES ($1, NULL, NULL, $2) ON CONFLICT (user_id) DO UPDATE SET code_hash = NULL, made_at = NULL, free_until = excluded.free_until", userId, now + FREE_MS);
 }
-export function codeStatus(db: DatabaseSync, userId: number, now = Date.now()): { madeAt: number | null; needsPassword: boolean } {
-  const r = db.prepare("SELECT code_hash, made_at, free_until FROM recovery WHERE user_id = ?").get(userId) as { code_hash: string | null; made_at: number | null; free_until: number } | undefined;
-  return { madeAt: r?.made_at ?? null, needsPassword: !r || r.code_hash !== null || r.free_until <= now };
+export async function codeStatus(db: Db, userId: number, now = Date.now()): Promise<{ madeAt: number | null; needsPassword: boolean }> {
+  const [r] = await db.all("SELECT code_hash, made_at, free_until FROM recovery WHERE user_id = $1", userId);
+  return { madeAt: (r?.made_at as number | null) ?? null, needsPassword: !r || r.code_hash !== null || (r.free_until as number) <= now };
 }
 /** Returns a new code and ends the old one, or null if the password is wrong. */
-export async function makeCode(db: DatabaseSync, userId: number, password: string, now = Date.now()): Promise<string | null> {
-  if (codeStatus(db, userId, now).needsPassword) {
-    const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as { password_hash: string } | undefined;
-    if (!row || !(await checkPassword(password, row.password_hash))) return null;
-  }
+export async function makeCode(db: Db, userId: number, password: string, now = Date.now()): Promise<string | null> {
+  if ((await codeStatus(db, userId, now)).needsPassword && !(await passwordIs(db, userId, password))) return null;
   const code = Array.from({ length: 5 }, () => Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join("")).join("-");
-  db.prepare("INSERT INTO recovery VALUES (?, ?, ?, 0) ON CONFLICT (user_id) DO UPDATE SET code_hash = excluded.code_hash, made_at = excluded.made_at, free_until = 0").run(userId, digest(code), now);
+  await db.run("INSERT INTO recovery VALUES ($1, $2, $3, 0) ON CONFLICT (user_id) DO UPDATE SET code_hash = excluded.code_hash, made_at = excluded.made_at, free_until = 0", userId, digest(code), now);
   return code;
 }
 /** Swaps a code for a new password and signs out every device. Returns the user id, or null if the email and code don't match. */
-export async function resetWithCode(db: DatabaseSync, email: string, code: string, next: string): Promise<number | null> {
+export async function resetWithCode(db: Db, email: string, code: string, next: string): Promise<number | null> {
   const hash = digest(code);
-  const row = db.prepare("SELECT u.id FROM users u JOIN recovery r ON r.user_id = u.id WHERE u.email = ? AND r.code_hash = ?").get(email, hash) as { id: number } | undefined;
+  const [row] = await db.all("SELECT u.id FROM users u JOIN recovery r ON r.user_id = u.id WHERE lower(u.email) = lower($1) AND r.code_hash = $2", email, hash);
   if (!row) return null;
-  const password = await hashPassword(next);
-  // Using up the code is the deciding step, so two tries at the same moment can't both succeed.
-  if (db.prepare("UPDATE recovery SET code_hash = NULL, made_at = NULL WHERE user_id = ? AND code_hash = ?").run(row.id, hash).changes !== 1) return null;
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(password, row.id);
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.id);
-  offerCode(db, row.id);
-  return row.id;
+  const id = row.id as number, password = await hashPassword(next);
+  return db.transaction(async (tx) => {
+    // Using up the code is the deciding step, so two tries at the same moment can't both succeed.
+    if ((await tx.run("UPDATE recovery SET code_hash = NULL, made_at = NULL WHERE user_id = $1 AND code_hash = $2", id, hash)) !== 1) return null;
+    await setPassword(tx, id, password);
+    await offerCode(tx, id);
+    return id;
+  });
 }

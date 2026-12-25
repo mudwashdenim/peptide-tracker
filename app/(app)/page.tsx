@@ -12,8 +12,8 @@ import { overview, unitsWithVial } from "@/lib/view";
 
 export default async function Overview() {
   const { user, store } = await requireUser();
-  const { today, doses, programs, peptides } = overview(user, store);
-  const weights = store.days().filter((d) => d.weightKg !== null).map((d) => ({ date: d.date, kg: d.weightKg! }));
+  const [{ today, doses, programs, peptides }, days] = await Promise.all([overview(user, store), store.days()]);
+  const weights = days.filter((d) => d.weightKg !== null).map((d) => ({ date: d.date, kg: d.weightKg! }));
   const unit = user.weightUnit, show = (kg: number) => formatNumber(fromKg(kg, unit), 1);
   const first = weights[0], last = weights.at(-1);
   const lost = first && last ? first.kg - last.kg : 0;

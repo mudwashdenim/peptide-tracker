@@ -25,7 +25,7 @@ export async function visitor(): Promise<string> {
   return (await headers()).get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
 }
 export async function startSession(userId: number) {
-  const { token, expires } = createSession(db(), userId);
+  const { token, expires } = await createSession(db(), userId);
   // Safari drops Secure cookies on http://localhost, so only set it behind HTTPS.
   const secure = (await headers()).get("x-forwarded-proto") === "https";
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure, path: "/", expires });
@@ -33,6 +33,6 @@ export async function startSession(userId: number) {
 export async function stopSession() {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
-  if (token) endSession(db(), token);
+  if (token) await endSession(db(), token);
   jar.delete(COOKIE);
 }

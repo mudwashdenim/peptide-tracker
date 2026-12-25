@@ -8,7 +8,7 @@ export const metadata = { title: "Recovery code" };
 export default async function Page({ searchParams }: { searchParams: Promise<{ next?: string; reset?: string }> }) {
   const user = await currentUser(), q = await searchParams, next = nextFrom(q.next), onward = next ? NEXT[next] : "/";
   if (!user) redirect("/login?next=settings");
-  const { madeAt, needsPassword } = codeStatus(db(), user.id);
+  const { madeAt, needsPassword } = await codeStatus(db(), user.id);
   return (
     <div className="auth">
       <h1>{madeAt ? "Recovery code" : "Save a recovery code"}</h1>

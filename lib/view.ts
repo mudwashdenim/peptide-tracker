@@ -30,10 +30,10 @@ export function nextUp(items: ScheduleItem[]) {
 }
 export const unitsWithVial = (vial: Vial | undefined, doseMg: number) => (vial ? unitsForDose(vial.vialMg, vial.waterMl, doseMg) : null);
 
-export function overview(user: User, store: Store) {
+export async function overview(user: User, store: Store) {
   const today = todayIn(user.timezone);
-  const doses = store.doses(), vials = store.vials();
-  const programs = store.programs().map((p) => {
+  const [doses, vials, saved] = await Promise.all([store.doses(), store.vials(), store.programs()]);
+  const programs = saved.map((p) => {
     const items = scheduleFor(p, doses, today);
     return { ...p, items, ...nextUp(items), vial: vials.find((v) => samePeptide(v.peptide, p.peptide)) };
   });
