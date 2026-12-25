@@ -21,6 +21,7 @@ test.describe("Accounts", () => {
     await page.locator("[name=email]").fill(TESTER.email);
     await page.locator("[name=password]").fill(TESTER.password);
     await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByRole("link", { name: "Skip for now" }).click();
     await expect(page.getByText("Set up your dose program")).toBeVisible();
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);
@@ -344,6 +345,7 @@ test.describe("Without an account", () => {
     await page.getByRole("button", { name: "Save program" }).click();
     await fillLogin(page, "carry@sit.example", "only-for-sit-runs");
     await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByRole("link", { name: "Skip for now" }).click();
     await status(page, "saved to your account");
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(card(page, "Tirzepatide")).toBeVisible();
@@ -384,6 +386,7 @@ test.describe("Without an account", () => {
     await page.getByRole("link", { name: "Create an account" }).click();
     await fillLogin(page, "logger@sit.example", "only-for-sit-runs");
     await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByRole("link", { name: "Skip for now" }).click();
     await expect(page).toHaveURL(/\/log$/);
     await expect(page.getByRole("button", { name: "Save day" })).toBeVisible();
     await page.goto("/login?next=https://example.com");
@@ -438,7 +441,7 @@ test.describe("Look and settings", () => {
       page.on("pageerror", (e) => problems.push(`${who}: ${e.message}`));
       page.on("console", (m) => { if (m.type() === "error") problems.push(`${who} ${page.url()}: ${m.text()}`); });
       if (who !== "visitor") await signIn(page, who);
-      for (const width of [375, 1200]) for (const path of who === "visitor" ? [...PAGES, "/signup"] : PAGES) {
+      for (const width of [375, 1200]) for (const path of who === "visitor" ? [...PAGES, "/signup", "/forgot"] : [...PAGES, "/recovery"]) {
         await page.setViewportSize({ width, height: 800 });
         await page.goto(path);
         await expect(page.locator("main")).toBeVisible();

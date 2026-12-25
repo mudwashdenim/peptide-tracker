@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS programs (
   interval_days INTEGER NOT NULL CHECK (interval_days BETWEEN 1 AND 30), steps TEXT NOT NULL,
   UNIQUE (user_id, peptide)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS recovery (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT, made_at INTEGER, free_until INTEGER NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, resets_at INTEGER NOT NULL) STRICT;
 `;
 

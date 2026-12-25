@@ -10,6 +10,8 @@ export const RULES = {
   signInVisitor: { max: 30, ms: 15 * MIN },
   /** Many visitors guessing at one account. High, so one stranger can't lock the owner out. */
   signInAccount: { max: 100, ms: 15 * MIN },
+  /** Codes can't be guessed, so this only stops floods. There is no limit per account, which a stranger could use to block the owner. */
+  recover: { max: 10, ms: 15 * MIN },
   password: { max: 8, ms: 15 * MIN },
   signUpVisitor: { max: 10, ms: 60 * MIN },
   signUpEveryone: { max: 100, ms: 60 * MIN },

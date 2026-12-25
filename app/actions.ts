@@ -9,6 +9,7 @@ import { MAX_DOSE_MG, MAX_VIAL_MG, MAX_WATER_ML, parseAmount, toMg, type MassUni
 import { EFFECTS, SITES } from "@/lib/options";
 import { allow, clear, forgive } from "@/lib/limits";
 import { NEXT, NUMBER, TOO_BIG, nextFrom, oneLine, parseProgram, planFromJson } from "@/lib/program";
+import { codeStatus, makeCode, offerCode, resetWithCode } from "@/lib/recovery";
 import { requireUser, startSession, stopSession, visitor } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 
@@ -21,13 +22,14 @@ const done = (ok: string): Result => { revalidatePath("/", "layout"); return { o
 
 /* Accounts */
 /** Starts the session, brings along a program built before signing in, and goes where they were headed. */
-async function enter(userId: number, f: FormData): Promise<never> {
+async function enter(userId: number, f: FormData, isNew = false): Promise<never> {
   await startSession(userId);
   const store = storeFor(db(), userId), plan = planFromJson(text(f, "program", 10_000));
   // Never replaces a program that's already there. The program page asks about that one.
   if (plan && !store.programs().some((p) => p.peptide.toLowerCase() === plan.peptide.toLowerCase())) store.saveProgram(plan);
   const next = nextFrom(f.get("next"));
   revalidatePath("/", "layout");
+  if (isNew) redirect(`/recovery${next ? `?next=${next}` : ""}`);
   redirect(next ? NEXT[next] : "/");
 }
 export async function signUp(f: FormData): Promise<Result> {
@@ -41,7 +43,8 @@ export async function signUp(f: FormData): Promise<Result> {
   let id: number;
   try { id = await createUser(db(), { email, password, timezone: isTimezone(tz) ? tz : "UTC" }); }
   catch { return { error: "That email can't be used. Try signing in instead." }; }
-  return enter(id, f);
+  offerCode(db(), id);
+  return enter(id, f, true);
 }
 export async function signIn(f: FormData): Promise<Result> {
   const email = text(f, "email", 200), password = String(f.get("password") ?? "").slice(0, 200);
@@ -66,6 +69,30 @@ export async function updatePassword(f: FormData): Promise<Result> {
   clear(db(), "password", String(user.id));
   await startSession(user.id);
   return { ok: "Password changed. Other devices were signed out." };
+}
+/** The code is in the reply once and never stored, so it can't be shown again. */
+export async function createRecoveryCode(f: FormData): Promise<Result & { code?: string; askPassword?: boolean }> {
+  const { user } = await requireUser();
+  const password = String(f.get("password") ?? "").slice(0, 200);
+  // The page may have been open since before the password was needed, so it has no box for it yet.
+  if (!password && codeStatus(db(), user.id).needsPassword) return { error: "Enter your password to create a code.", askPassword: true };
+  if (!allow(db(), "password", String(user.id))) return { error: TRY_LATER };
+  if (tooBusy()) return { error: BUSY };
+  const code = await makeCode(db(), user.id, password);
+  if (!code) return { error: "That password is wrong." };
+  clear(db(), "password", String(user.id));
+  return { code };
+}
+export async function resetPassword(f: FormData): Promise<Result> {
+  const email = text(f, "email", 200), next = String(f.get("next") ?? "");
+  if (next.length < 10 || next.length > 200) return { error: "Use a new password of at least 10 characters." };
+  if (!allow(db(), "recover", await visitor())) return { error: TRY_LATER };
+  if (tooBusy()) return { error: BUSY };
+  const id = await resetWithCode(db(), email, text(f, "code", 100), next);
+  if (id === null) return { error: "That email and code don't match. A code only works once." };
+  await startSession(id);
+  revalidatePath("/", "layout");
+  redirect("/recovery?reset=1");
 }
 export async function deleteAccount(f: FormData): Promise<Result> {
   const { user } = await requireUser();

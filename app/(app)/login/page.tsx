@@ -17,6 +17,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
       {q.deleted && <p role="status" className="msg">Your account and everything in it have been deleted.</p>}
       {next === "program" && <p className="muted">Sign in to save your program.</p>}
       <div className="card"><AuthForm mode="in" next={next} /></div>
+      <p className="muted"><Link href="/forgot">Forgot your password?</Link></p>
       {signupsOpen(db()) && <p className="muted">New here? <Link href={`/signup${next ? `?next=${next}` : ""}`}>Create an account</Link></p>}
       {!next && <p className="muted">Just looking? The <Link href="/calculator">calculator</Link> and <Link href="/program">program builder</Link> work without an account.</p>}
     </div>
