@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { devices, expect, test, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
+import { startPostgres, stopPostgres } from "../scripts/local-postgres";
 import { PAGES, localDate, rows, signIn, userId, write } from "./helpers";
 // Runs after sit.spec.ts. What strangers, bad input and long use could do to the site.
 
@@ -28,20 +29,20 @@ const replay = async (s: Sent, headers: Record<string, string>, change = (b: str
   return { status: r.status, text: await r.text() };
 };
 const cookies = async (page: Page) => (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
-const everything = () => ["users", "days", "doses", "vials", "programs", "sessions", "recovery"].map((t) => rows(`SELECT * FROM ${t} ORDER BY rowid`));
+const everything = () => Promise.all(["users", "days", "doses", "vials", "programs", "sessions", "recovery"].map((t) => rows(`SELECT * FROM ${t} ORDER BY 1, 2`)));
 const says = (page: Page, text: string | RegExp) => expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
 
 test("SIT-30 No action can touch another account, a signed-out one, or run from another site", async ({ browser }) => {
   const page = await join(browser, "attacker@sit.example", "198.51.100.1"), victim = await join(browser, "victim@sit.example", "198.51.100.2");
-  const v = userId("victim@sit.example"), today = localDate("America/New_York");
-  write((db) => {
-    db.prepare("INSERT INTO days (user_id, date, weight_kg, note) VALUES (?,?,?,?)").run(v, today, 90, "private");
-    db.prepare("INSERT INTO vials (user_id, peptide, vial_mg, water_ml, mixed_on) VALUES (?,?,?,?,?)").run(v, "Retatrutide", 10, 2, today);
-    db.prepare("INSERT INTO doses (user_id, peptide, date, dose_mg) VALUES (?,?,?,?)").run(v, "Retatrutide", today, 2);
-    db.prepare("INSERT INTO programs (user_id, peptide, start_date, interval_days, steps) VALUES (?,?,?,?,?)").run(v, "Retatrutide", today, 7, '[{"doseMg":2,"weeks":4}]');
+  const v = await userId("victim@sit.example"), today = localDate("America/New_York");
+  await write(async (db) => {
+    await db.run("INSERT INTO days (user_id, date, weight_kg, note) VALUES ($1,$2,$3,$4)", v, today, 90, "private");
+    await db.run("INSERT INTO vials (user_id, peptide, vial_mg, water_ml, mixed_on) VALUES ($1,$2,$3,$4,$5)", v, "Retatrutide", 10, 2, today);
+    await db.run("INSERT INTO doses (user_id, peptide, date, dose_mg) VALUES ($1,$2,$3,$4)", v, "Retatrutide", today, 2);
+    await db.run("INSERT INTO programs (user_id, peptide, start_date, interval_days, steps) VALUES ($1,$2,$3,$4,$5)", v, "Retatrutide", today, 7, '[{"doseMg":2,"weeks":4}]');
   });
-  const theirs = () => ["days", "vials", "doses", "programs"].map((t) => rows(`SELECT * FROM ${t} WHERE user_id = ?`, v));
-  const before = theirs(), sent = record(page);
+  const theirs = () => Promise.all(["days", "vials", "doses", "programs"].map((t) => rows(`SELECT * FROM ${t} WHERE user_id = $1`, v)));
+  const before = await theirs(), sent = record(page);
   page.on("dialog", (d) => d.accept());
   const step = async (path: string, act: () => Promise<void>) => { const n = sent.length; await page.goto(path); await act(); await expect.poll(() => sent.length).toBe(n + 1); await page.waitForLoadState("networkidle"); };
   // Use every action on the site once.
@@ -58,24 +59,24 @@ test("SIT-30 No action can touch another account, a signed-out one, or run from 
   expect([saves, sent.length]).toEqual([5, 9]);
 
   // The attacker aims each delete at the victim's own rows.
-  const jar = await cookies(page), ids = ["doses", "vials", "programs"].map((t) => Number(rows(`SELECT id FROM ${t} WHERE user_id = ?`, v)[0].id));
+  const jar = await cookies(page), ids = await Promise.all(["doses", "vials", "programs"].map(async (t) => Number((await rows(`SELECT id FROM ${t} WHERE user_id = $1`, v))[0].id)));
   for (const [i, s] of sent.slice(saves + 1).entries()) {
     let aimed = false;
     await replay(s, { cookie: jar }, (b) => b.replace(/(name="[^"]*id"\r\n\r\n)\d+/g, (_, k) => { aimed = true; return k + ids[i]; }));
     expect(aimed).toBe(true);
   }
-  expect(theirs()).toEqual(before);
+  expect(await theirs()).toEqual(before);
 
-  const all = everything();
+  const all = await everything();
   for (const s of sent) await replay(s, { cookie: "" });
-  expect(everything(), "signed out").toEqual(all);
+  expect(await everything(), "signed out").toEqual(all);
   for (const s of sent) await replay(s, { cookie: jar, origin: "https://evil.example" });
-  expect(everything(), "sent from another site").toEqual(all);
+  expect(await everything(), "sent from another site").toEqual(all);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
-  const after = everything();
+  const after = await everything();
   for (const s of sent) await replay(s, { cookie: jar });
-  expect(everything(), "old cookie after signing out").toEqual(after);
+  expect(await everything(), "old cookie after signing out").toEqual(after);
   expect((await fetch(`${URL}/api/export`, { headers: { cookie: jar } })).status).toBe(401);
   await page.goBack();
   await page.waitForTimeout(300);
@@ -109,13 +110,13 @@ test("SIT-32 One visitor can't create accounts without end", async ({ browser })
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await Promise.all(Array.from({ length: 14 }, (_, i) => replay(sent[0], { cookie: "" }, (b) => b.replace("bulk-00@", `bulk-${i + 10}@`))));
-  expect(rows("SELECT count(*) n FROM users WHERE email LIKE 'bulk-%'")[0].n).toBe(10);
+  expect((await rows("SELECT count(*) n FROM users WHERE email LIKE 'bulk-%'"))[0].n).toBe(10);
   await (await join(browser, "neighbor@sit.example", "203.0.113.51")).context().close();
   await page.context().close();
 });
 
 test("SIT-33 Extreme values are refused with a reason, and nothing odd is stored", async ({ browser }) => {
-  const page = await join(browser, "extreme@sit.example", "198.51.100.4"), me = userId("extreme@sit.example");
+  const page = await join(browser, "extreme@sit.example", "198.51.100.4"), me = await userId("extreme@sit.example");
   const loosen = () => page.evaluate(() => { document.querySelectorAll("form").forEach((f) => (f.noValidate = true)); document.querySelectorAll("[maxlength]").forEach((e) => e.removeAttribute("maxlength")); });
   const program = async (o: { start?: string; dose?: string; weeks?: string }, reason: string) => {
     await page.goto("/program"); await loosen();
@@ -133,7 +134,7 @@ test("SIT-33 Extreme values are refused with a reason, and nothing odd is stored
   await page.goto("/log"); await page.locator("[name=amount]").fill("5000"); await page.getByRole("button", { name: "Log dose" }).click(); await says(page, "over 1000 mg");
   await page.goto("/calculator"); await page.getByLabel("Peptide in the vial").fill("999999"); await page.getByLabel("Bac water added").fill("2"); await page.getByRole("button", { name: "Save vial" }).click(); await says(page, "more than any vial");
   for (const date of ["0001-01-01", "2026-02-30", "x", "9999-01-01"]) { await page.goto(`/log?date=${date}`); await expect(page.getByRole("heading", { name: "Today" })).toBeVisible(); }
-  for (const t of ["days", "doses", "vials", "programs"]) expect(rows(`SELECT * FROM ${t} WHERE user_id = ?`, me)).toEqual([]);
+  for (const t of ["days", "doses", "vials", "programs"]) expect((await rows(`SELECT * FROM ${t} WHERE user_id = $1`, me))).toEqual([]);
   const post = (body: BodyInit) => fetch(`${URL}/api/reminders`, { method: "POST", body });
   const daily = new URLSearchParams([["peptide", "X\rATTENDEE:evil"], ["startDate", "2026-12-25"], ["intervalDays", "1"], ["time", "09:00"], ["dose", "1"], ["weeks", "4"]]);
   const ics = await (await post(daily)).text();
@@ -146,15 +147,15 @@ test("SIT-33 Extreme values are refused with a reason, and nothing odd is stored
 });
 
 test("SIT-34 Five years of daily entries still load quickly, and typed code never runs", async ({ browser }) => {
-  const page = await join(browser, "years@sit.example", "198.51.100.5"), me = userId("years@sit.example"), today = localDate("America/New_York");
+  const page = await join(browser, "years@sit.example", "198.51.100.5"), me = await userId("years@sit.example"), today = localDate("America/New_York");
   const nasty = `<img src=x onerror="document.title='HACKED'"><script>document.title='HACKED'</script>`;
-  write((db) => {
-    const day = db.prepare("INSERT INTO days (user_id, date, weight_kg, note) VALUES (?,?,?,?)"), dose = db.prepare("INSERT INTO doses (user_id, peptide, date, dose_mg) VALUES (?,?,?,?)");
+  await write(async (db) => {
+    const day = (...v: [number, string, number, string]) => db.run("INSERT INTO days (user_id, date, weight_kg, note) VALUES ($1,$2,$3,$4)", ...v), dose = (...v: [number, string, string, number]) => db.run("INSERT INTO doses (user_id, peptide, date, dose_mg) VALUES ($1,$2,$3,$4)", ...v);
     for (let i = 0; i < 1825; i++) {
       const date = new Date(Date.parse(today) - i * 86_400_000).toISOString().slice(0, 10);
-      day.run(me, date, 80 + i * 0.01 + Math.sin(i), nasty); dose.run(me, "BPC-157", date, 0.25); if (i % 7 === 0) dose.run(me, "<b>Reta</b>", date, 1 + Math.floor(i / 200));
+      await day(me, date, 80 + i * 0.01 + Math.sin(i), nasty); await dose(me, "BPC-157", date, 0.25); if (i % 7 === 0) await dose(me, "<b>Reta</b>", date, 1 + Math.floor(i / 200));
     }
-    db.prepare("INSERT INTO programs (user_id, peptide, start_date, interval_days, steps) VALUES (?,?,?,?,?)").run(me, "BPC-157", new Date(Date.parse(today) - 1000 * 86_400_000).toISOString().slice(0, 10), 1, '[{"doseMg":0.25,"weeks":156}]');
+    await db.run("INSERT INTO programs (user_id, peptide, start_date, interval_days, steps) VALUES ($1,$2,$3,$4,$5)", me, "BPC-157", new Date(Date.parse(today) - 1000 * 86_400_000).toISOString().slice(0, 10), 1, '[{"doseMg":0.25,"weeks":156}]');
   });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -180,7 +181,7 @@ test("SIT-35 Today is the person's own date, wherever they are", async ({ browse
     await visitor.context().close();
     const page = await join(browser, `zone${i}@sit.example`, `198.51.100.${20 + i}`, { timezoneId });
     await page.goto("/log"); await page.locator("[name=weight]").fill("180"); await page.getByRole("button", { name: "Save day" }).click(); await says(page, "Day saved");
-    expect(rows("SELECT date FROM days WHERE user_id = ?", userId(`zone${i}@sit.example`))).toEqual([{ date }]);
+    expect((await rows("SELECT date FROM days WHERE user_id = $1", await userId(`zone${i}@sit.example`)))).toEqual([{ date }]);
     await page.context().close();
   }
 });
@@ -236,7 +237,7 @@ test("SIT-38 The browser is told to protect the session and the page", async ({ 
   const page = await join(browser, "cookie@sit.example", "198.51.100.8");
   const c = (await page.context().cookies()).find((x) => x.name === "tracker_session")!;
   expect([c.httpOnly, c.sameSite]).toEqual([true, "Lax"]);
-  expect(JSON.stringify(rows("SELECT * FROM sessions"))).not.toContain(c.value);
+  expect(JSON.stringify((await rows("SELECT * FROM sessions")))).not.toContain(c.value);
   const h = (await fetch(`${URL}/login`)).headers;
   expect(h.get("content-security-policy")).toContain("frame-ancestors 'none'");
   expect(h.get("x-content-type-options")).toBe("nosniff");
@@ -245,18 +246,18 @@ test("SIT-38 The browser is told to protect the session and the page", async ({ 
 });
 
 test("SIT-39 Deleting an account needs the password, signs out every device, and leaves everyone else alone", async ({ browser }) => {
-  const page = await join(browser, "leaving@sit.example", "198.51.100.9"), id = userId("leaving@sit.example"), today = localDate("America/New_York");
-  write((db) => {
-    db.prepare("INSERT INTO days (user_id, date, weight_kg, note) VALUES (?,?,?,?)").run(id, today, 90, "mine");
-    const vial = db.prepare("INSERT INTO vials (user_id, peptide, vial_mg, water_ml, mixed_on) VALUES (?,?,?,?,?)").run(id, "Retatrutide", 10, 2, today).lastInsertRowid;
-    db.prepare("INSERT INTO doses (user_id, peptide, date, dose_mg, vial_id) VALUES (?,?,?,?,?)").run(id, "Retatrutide", today, 2, vial);
-    db.prepare("INSERT INTO programs (user_id, peptide, start_date, interval_days, steps) VALUES (?,?,?,?,?)").run(id, "Retatrutide", today, 7, '[{"doseMg":2,"weeks":4}]');
+  const page = await join(browser, "leaving@sit.example", "198.51.100.9"), id = await userId("leaving@sit.example"), today = localDate("America/New_York");
+  await write(async (db) => {
+    await db.run("INSERT INTO days (user_id, date, weight_kg, note) VALUES ($1,$2,$3,$4)", id, today, 90, "mine");
+    const [vial] = await db.all("INSERT INTO vials (user_id, peptide, vial_mg, water_ml, mixed_on) VALUES ($1,$2,$3,$4,$5) RETURNING id", id, "Retatrutide", 10, 2, today);
+    await db.run("INSERT INTO doses (user_id, peptide, date, dose_mg, vial_id) VALUES ($1,$2,$3,$4,$5)", id, "Retatrutide", today, 2, vial.id);
+    await db.run("INSERT INTO programs (user_id, peptide, start_date, interval_days, steps) VALUES ($1,$2,$3,$4,$5)", id, "Retatrutide", today, 7, '[{"doseMg":2,"weeks":4}]');
   });
   const phone = await (await browser.newContext(from("198.51.100.10"))).newPage();
   await signIn(phone, { email: "leaving@sit.example", password: PASSWORD });
   const TABLES = ["days", "vials", "doses", "programs", "sessions", "recovery"];
-  const others = () => [rows("SELECT * FROM users WHERE id <> ?", id), ...TABLES.map((t) => rows(`SELECT * FROM ${t} WHERE user_id <> ? ORDER BY rowid`, id))];
-  const before = others(), sent = record(page);
+  const others = () => Promise.all([rows("SELECT * FROM users WHERE id <> $1 ORDER BY id", id), ...TABLES.map((t) => rows(`SELECT * FROM ${t} WHERE user_id <> $1 ORDER BY 1, 2`, id))]);
+  const before = await others(), sent = record(page);
   await page.goto("/settings");
   await expect(page.getByRole("button", { name: "Delete everything" })).toBeHidden();
   await page.getByText("Delete my account").click();
@@ -268,14 +269,14 @@ test("SIT-39 Deleting an account needs the password, signs out every device, and
   await page.getByLabel("I understand").check();
   await page.getByRole("button", { name: "Delete everything" }).click();
   await says(page, "Nothing was deleted");
-  expect(rows("SELECT * FROM doses WHERE user_id = ?", id)).toHaveLength(1);
+  expect((await rows("SELECT * FROM doses WHERE user_id = $1", id))).toHaveLength(1);
   await page.locator("[name=password]").fill(PASSWORD);
   await page.getByRole("button", { name: "Delete everything" }).click();
   await expect(page).toHaveURL(/\/login/);
   await says(page, "have been deleted");
-  expect(rows("SELECT * FROM users WHERE id = ?", id)).toEqual([]);
-  for (const t of TABLES) expect(rows(`SELECT * FROM ${t} WHERE user_id = ?`, id), t).toEqual([]);
-  expect(others()).toEqual(before);
+  expect((await rows("SELECT * FROM users WHERE id = $1", id))).toEqual([]);
+  for (const t of TABLES) expect((await rows(`SELECT * FROM ${t} WHERE user_id = $1`, id)), t).toEqual([]);
+  expect(await others()).toEqual(before);
   await phone.goto("/log");
   await expect(phone.getByRole("button", { name: "Sign out" })).toBeHidden();
   await phone.goto("/login");
@@ -286,12 +287,12 @@ test("SIT-39 Deleting an account needs the password, signs out every device, and
 });
 
 test("SIT-40 A forgotten password is reset with the recovery code, once", async ({ browser }) => {
-  const page = await join(browser, "forgetful@sit.example", "198.51.100.11"), id = userId("forgetful@sit.example"), CODE = /^([0-9A-Z]{4}-){4}[0-9A-Z]{4}$/;
+  const page = await join(browser, "forgetful@sit.example", "198.51.100.11"), id = await userId("forgetful@sit.example"), CODE = /^([0-9A-Z]{4}-){4}[0-9A-Z]{4}$/;
   await expect(page).toHaveURL(/\/recovery$/);
   await page.getByRole("button", { name: "Create my code" }).click();
   await expect(page.locator(".code")).toHaveText(CODE);
   const code = (await page.locator(".code").textContent())!;
-  expect(JSON.stringify(rows("SELECT * FROM recovery"))).not.toContain(code);
+  expect(JSON.stringify((await rows("SELECT * FROM recovery")))).not.toContain(code);
   await page.getByRole("link", { name: "I've saved it" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   // It can't be seen again, and replacing it needs the password, so an unlocked phone isn't enough.
@@ -310,24 +311,24 @@ test("SIT-40 A forgotten password is reset with the recovery code, once", async 
     await p.getByRole("button", { name: "Set new password" }).click();
   };
   const other = await (await browser.newContext(from("198.51.100.12"))).newPage(), hash = () => rows("SELECT password_hash FROM users ORDER BY id");
-  const before = hash(), refused = "That email and code don't match";
+  const before = await hash(), refused = "That email and code don't match";
   await reset(other, "forgetful@sit.example", "0000-0000-0000-0000-0000", "brand-new-password"); await says(other, refused);
   await reset(other, "neighbor@sit.example", code, "brand-new-password"); await says(other, refused);
   await reset(other, "no-such-person@sit.example", code, "brand-new-password"); await says(other, refused);
-  expect(hash()).toEqual(before);
+  expect(await hash()).toEqual(before);
   await reset(other, "Forgetful@sit.example", ` ${code.toLowerCase().replaceAll("-", " ")} `, "brand-new-password");
   await says(other, "Your password is changed");
   // The old device is signed out, the old password and the used code stop working, and nobody else changed.
   await page.goto("/log");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeHidden();
-  expect(rows("SELECT u.id FROM users u").length).toBe(before.length);
-  expect(hash().filter((h, i) => h.password_hash !== before[i].password_hash)).toHaveLength(1);
+  expect((await rows("SELECT u.id FROM users u")).length).toBe(before.length);
+  expect((await hash()).filter((h, i) => h.password_hash !== before[i].password_hash)).toHaveLength(1);
   await reset(page, "forgetful@sit.example", code, "another-new-password"); await says(page, refused);
   await other.getByRole("button", { name: "Create my code" }).click();
   await expect(other.locator(".code")).toHaveText(CODE);
   expect(await other.locator(".code").textContent()).not.toBe(code);
   await signIn(page, { email: "forgetful@sit.example", password: "brand-new-password" });
-  expect(rows("SELECT * FROM sessions WHERE user_id = ?", id)).toHaveLength(2);
+  expect((await rows("SELECT * FROM sessions WHERE user_id = $1", id))).toHaveLength(2);
   await other.context().close(); await page.context().close();
 });
 
@@ -344,21 +345,21 @@ test("SIT-41 Resetting can't be hammered, and replacing a code needs the passwor
   expect(tries.filter((t) => t.text.includes("don't match"))).toHaveLength(9);
   expect(tries.filter((t) => t.text.includes("Too many attempts"))).toHaveLength(11);
   // The action itself refuses too, even with the password box missing from the page.
-  const made = record(owner), row = () => rows("SELECT * FROM recovery WHERE user_id = ?", userId("careful@sit.example"));
-  const before = row();
+  const made = record(owner), careful = await userId("careful@sit.example"), row = () => rows("SELECT * FROM recovery WHERE user_id = $1", careful);
+  const before = await row();
   await owner.goto("/recovery");
   await owner.locator("[name=password]").evaluate((e) => e.remove());
   await owner.getByRole("button", { name: "Create a new code" }).click();
   await says(owner, "Enter your password");
   expect(made).toHaveLength(1);
-  expect(row()).toEqual(before);
+  expect(await row()).toEqual(before);
   await page.context().close(); await owner.context().close();
 });
 
 test("SIT-42 A recovery page left open past 15 minutes asks for the password", async ({ browser }) => {
-  const page = await join(browser, "slow@sit.example", "198.51.100.14"), id = userId("slow@sit.example");
+  const page = await join(browser, "slow@sit.example", "198.51.100.14"), id = await userId("slow@sit.example");
   await expect(page.locator("[name=password]")).toHaveCount(0);
-  write((db) => db.prepare("UPDATE recovery SET free_until = ? WHERE user_id = ?").run(Date.now() - 1000, id));
+  await write((db) => db.run("UPDATE recovery SET free_until = $1 WHERE user_id = $2", Date.now() - 1000, id));
   await page.getByRole("button", { name: "Create my code" }).click();
   await says(page, "Enter your password");
   await expect(page.locator(".code")).toHaveCount(0);
@@ -368,5 +369,24 @@ test("SIT-42 A recovery page left open past 15 minutes asks for the password", a
   await page.locator("[name=password]").fill(PASSWORD);
   await page.getByRole("button", { name: "Create my code" }).click();
   await expect(page.locator(".code")).toBeVisible();
+  await page.context().close();
+});
+
+test("SIT-43 If the database drops out, the site says so and recovers by itself", async ({ browser }) => {
+  const page = await join(browser, "outage@sit.example", "198.51.100.15");
+  await page.goto("/log"); await page.locator("[name=weight]").fill("180"); await page.getByRole("button", { name: "Save day" }).click(); await says(page, "Day saved");
+  stopPostgres(".sit/pg");
+  try {
+    await page.goto("/log");
+    await expect(page.getByRole("heading", { name: "That didn't load" })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(/postgres|socket|ENOENT/i);
+    // Tools that need no account keep working.
+    const visitor = await (await browser.newContext(from("198.51.100.16"))).newPage();
+    await visitor.goto("/calculator");
+    await expect(visitor.getByLabel("Peptide in the vial")).toBeVisible();
+    await visitor.context().close();
+  } finally { startPostgres(".sit/pg"); }
+  await page.goto("/log");
+  await expect(page.locator("[name=weight]")).toHaveValue("180");
   await page.context().close();
 });

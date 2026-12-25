@@ -12,13 +12,18 @@
     "start": "next start",
     "app": "next build && next start -H 127.0.0.1 -p 3000",
     "test": "vitest run",
-    "demo": "tsx scripts/demo.ts",
+    "demo": "tsx --env-file-if-exists=.env.local scripts/demo.ts",
     "sit": "playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db": "tsx scripts/local-postgres.ts",
+    "migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
+    "online": "tsx scripts/online.ts"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
+    "@vercel/functions": "^4.0.8",
     "next": "^16.5.3",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1"
@@ -27,6 +32,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.16",

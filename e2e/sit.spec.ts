@@ -42,8 +42,8 @@ test.describe("Accounts", () => {
 test.describe("Example histories", () => {
   test("SIT-04 Stepped program: overview totals match the database", async ({ page }) => {
     await signIn(page, "steady");
-    const id = userId("steady@demo.test");
-    const w = rows<{ weight_kg: number }>("SELECT weight_kg FROM days WHERE user_id = ? AND weight_kg IS NOT NULL ORDER BY date", id).map((r) => r.weight_kg / 0.45359237);
+    const id = await userId("steady@demo.test");
+    const w = (await rows<{ weight_kg: number }>("SELECT weight_kg FROM days WHERE user_id = $1 AND weight_kg IS NOT NULL ORDER BY date", id)).map((r) => r.weight_kg / 0.45359237);
     const lost = w[0] - w.at(-1)!;
     const tile = (name: string) => page.locator(".tile").filter({ hasText: name });
     await expect(tile("Weight").locator("> b")).toHaveText(`${Number(w.at(-1)!.toFixed(1))}lb`);
@@ -116,7 +116,7 @@ test.describe("Example histories", () => {
     dates.slice(1).forEach(([from], i) => expect(from).toBe(dates[i][1]));
     // The doses in the phases add up to every dose logged.
     const counts = (await table.locator("td:nth-child(3) span").allInnerTexts()).map(Number);
-    expect(counts.reduce((a, n) => a + n, 0)).toBe(Number(rows("SELECT count(*) n FROM doses WHERE user_id = ?", userId("two@demo.test"))[0].n));
+    expect(counts.reduce((a, n) => a + n, 0)).toBe(Number((await rows("SELECT count(*) n FROM doses WHERE user_id = $1", await userId("two@demo.test")))[0].n));
   });
   test("SIT-08 A brand new account has a clear starting point on every page", async ({ page }) => {
     await signIn(page, "new");
@@ -214,7 +214,7 @@ test.describe("Logging and programs", () => {
     await weight.fill("201.4"); await page.getByRole("checkbox", { name: "Nausea" }).check(); await save.click(); await status(page, "Day saved");
     await weight.fill("200.2"); await save.click();
     await expect(page.locator(".history li", { hasText: "200.2 lb" })).toContainText("Nausea");
-    expect(rows("SELECT * FROM days WHERE user_id = ? AND date = ?", userId(TESTER.email), day)).toHaveLength(1);
+    expect((await rows("SELECT * FROM days WHERE user_id = $1 AND date = $2", await userId(TESTER.email), day))).toHaveLength(1);
     await page.locator(".history li", { hasText: "200.2 lb" }).getByRole("button", { name: /Delete entry/ }).click();
     await expect(page.locator(".history")).not.toContainText("200.2 lb");
     await page.goto(`/log?date=${localDate(NY, 30)}`);
@@ -239,7 +239,7 @@ test.describe("Logging and programs", () => {
   });
   test("SIT-13 Reminders cover every remaining dose and can stay discreet", async ({ page }) => {
     await signIn(page, TESTER);
-    const id = rows("SELECT id FROM programs WHERE user_id = ?", userId(TESTER.email))[0].id;
+    const id = (await rows("SELECT id FROM programs WHERE user_id = $1", await userId(TESTER.email)))[0].id;
     const get = async (extra: string) => (await page.request.get(`/api/reminders?program=${id}&time=20:15${extra}`)).text();
     const quiet = await get("&discreet=1"), full = await get("");
     expect(quiet.match(/BEGIN:VEVENT/g)).toHaveLength(16);
@@ -255,23 +255,23 @@ test.describe("Privacy", () => {
   test("SIT-14 One account can't read or change another's entries", async ({ page }) => {
     page.on("dialog", (d) => d.accept());
     await signIn(page, "gaps");
-    const mine = userId("gaps@demo.test"), theirs = userId("steady@demo.test");
-    const program = rows("SELECT id FROM programs WHERE user_id = ?", theirs)[0].id;
+    const mine = await userId("gaps@demo.test"), theirs = await userId("steady@demo.test");
+    const program = (await rows("SELECT id FROM programs WHERE user_id = $1", theirs))[0].id;
     expect((await page.request.get(`/api/reminders?program=${program}&time=09:00`)).status()).toBe(404);
     const data = await (await page.request.get("/api/export")).json();
     expect(data.settings.id).toBe(mine);
-    expect(data.doses).toHaveLength(Number(rows("SELECT count(*) n FROM doses WHERE user_id = ?", mine)[0].n));
+    expect(data.doses).toHaveLength(Number((await rows("SELECT count(*) n FROM doses WHERE user_id = $1", mine))[0].n));
     // Tamper with the page to aim a delete at the other person's dose.
-    const target = Number(rows("SELECT id FROM doses WHERE user_id = ? LIMIT 1", theirs)[0].id);
-    const before = rows("SELECT count(*) n FROM doses")[0].n;
+    const target = Number((await rows("SELECT id FROM doses WHERE user_id = $1 LIMIT 1", theirs))[0].id);
+    const before = (await rows("SELECT count(*) n FROM doses"))[0].n;
     await page.goto("/log");
     const form = page.locator("form:has([name=id])").first();
     await form.locator("[name=id]").evaluate((el, id) => { (el as HTMLInputElement).value = String(id); }, target);
     const reply = page.waitForResponse((r) => r.request().method() === "POST");
     await form.getByRole("button").click();
     expect((await reply).status()).toBeLessThan(400);
-    expect(rows("SELECT count(*) n FROM doses")[0].n).toBe(before);
-    expect(rows("SELECT id FROM doses WHERE id = ?", target)).toHaveLength(1);
+    expect((await rows("SELECT count(*) n FROM doses"))[0].n).toBe(before);
+    expect((await rows("SELECT id FROM doses WHERE id = $1", target))).toHaveLength(1);
   });
   test("SIT-15 Changing a password signs out other devices", async ({ browser }) => {
     const [a, b] = [await (await browser.newContext()).newPage(), await (await browser.newContext()).newPage()];
@@ -309,10 +309,10 @@ test.describe("Without an account", () => {
     await page.locator("[name=email]").fill(email);
     await page.locator("[name=password]").fill(password);
   };
-  const totals = () => rows("SELECT (SELECT count(*) FROM users) u, (SELECT count(*) FROM programs) p, (SELECT count(*) FROM doses) d")[0];
+  const totals = () => rows("SELECT (SELECT count(*) FROM users) u, (SELECT count(*) FROM programs) p, (SELECT count(*) FROM doses) d");
 
   test("SIT-20 A visitor can build a program and download reminders, and nothing is stored", async ({ page }) => {
-    const before = totals();
+    const before = await totals();
     await build(page, "Retatrutide");
     await expect(page.getByText("See all 6 dose days")).toBeVisible();
     const get = async () => {
@@ -332,7 +332,7 @@ test.describe("Without an account", () => {
     await page.getByLabel("Step 1 dose").fill("1,5");
     await page.getByRole("button", { name: "Download reminders" }).click();
     await status(page, "Step 1: enter a dose");
-    expect(totals()).toEqual(before);
+    expect(await totals()).toEqual(before);
     expect((await page.request.post("/api/reminders", { form: { time: "09:00" } })).status()).toBe(400);
   });
   test("SIT-21 Saving asks for an account, and the program comes along", async ({ page }) => {
@@ -349,14 +349,14 @@ test.describe("Without an account", () => {
     await status(page, "saved to your account");
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(card(page, "Tirzepatide")).toBeVisible();
-    const saved = rows("SELECT steps FROM programs WHERE user_id = ?", userId("carry@sit.example"));
+    const saved = (await rows("SELECT steps FROM programs WHERE user_id = $1", await userId("carry@sit.example")));
     expect(saved.map((r) => JSON.parse(String(r.steps)))).toEqual([[1, 2, 3].map((doseMg) => ({ doseMg, weeks: 2 }))]);
     await page.reload();
     await expect(page.getByText("saved to your account")).toHaveCount(0);
   });
   test("SIT-22 Signing in never replaces a program without asking", async ({ page }) => {
-    const mine = () => rows("SELECT * FROM programs WHERE user_id = ? ORDER BY id", userId("steady@demo.test"));
-    const before = mine();
+    const steady = await userId("steady@demo.test"), mine = () => rows("SELECT * FROM programs WHERE user_id = $1 ORDER BY id", steady);
+    const before = await mine();
     await build(page, "retatrutide");
     await page.getByRole("button", { name: "Save program" }).click();
     await page.locator("main").getByRole("link", { name: "Sign in" }).click();
@@ -366,13 +366,13 @@ test.describe("Without an account", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     const kept = card(page, "The program you built before signing in");
     await expect(kept).toContainText("Saving it replaces the one you have");
-    expect(mine()).toEqual(before);
+    expect(await mine()).toEqual(before);
     await kept.getByRole("button", { name: "Discard" }).click();
     await expect(kept).toHaveCount(0);
     await page.reload();
     await expect(card(page, "Retatrutide")).toBeVisible();
     await expect(kept).toHaveCount(0);
-    expect(mine()).toEqual(before);
+    expect(await mine()).toEqual(before);
   });
   test("SIT-23 The calculator works without an account, and the log leads to one", async ({ page }) => {
     await page.goto("/calculator");
@@ -397,13 +397,13 @@ test.describe("Without an account", () => {
 test.describe("Look and settings", () => {
   test("SIT-17 Units and theme changes apply and stick", async ({ page }) => {
     await signIn(page, "plateau");
-    const kg = Number(rows("SELECT weight_kg FROM days WHERE user_id = ? AND weight_kg IS NOT NULL ORDER BY date DESC LIMIT 1", userId("plateau@demo.test"))[0].weight_kg);
+    const kg = Number((await rows("SELECT weight_kg FROM days WHERE user_id = $1 AND weight_kg IS NOT NULL ORDER BY date DESC LIMIT 1", await userId("plateau@demo.test")))[0].weight_kg);
     await page.goto("/settings");
     await page.getByRole("button", { name: "Dark" }).click();
     await page.locator("[name=goal]").fill("75");
     await page.locator("[name=weightUnit]").selectOption("kg");
     await page.getByRole("button", { name: "Save settings" }).click();
-    await expect.poll(() => rows("SELECT weight_unit FROM users WHERE email = 'plateau@demo.test'")[0].weight_unit).toBe("kg");
+    await expect.poll(async () => (await rows("SELECT weight_unit FROM users WHERE email = 'plateau@demo.test'"))[0].weight_unit).toBe("kg");
     await page.goto("/");
     await expect(page.locator(".tile").first().locator("> b")).toHaveText(`${Number(kg.toFixed(1))}kg`);
     await expect(page.getByText("Goal 75 kg")).toBeVisible();

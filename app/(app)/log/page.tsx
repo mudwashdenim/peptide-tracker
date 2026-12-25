@@ -22,10 +22,10 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ da
       <AccountPrompt title="Create an account to keep a log" next="log">Your weight, doses, side effects and notes are saved for each day, and your charts are built from them.</AccountPrompt></>
   );
   const store = storeFor(db(), user.id);
-  const { today, doses, vials, programs, peptides } = overview(user, store);
+  const [{ today, doses, vials, programs, peptides }, days] = await Promise.all([overview(user, store), store.days()]);
   const { date: asked, peptide: wanted, all: showAll } = await searchParams;
   const date = typeof asked === "string" && isDate(asked) && asked <= today ? asked : today;
-  const days = store.days(), day = days.find((d) => d.date === date), unit = user.weightUnit;
+  const day = days.find((d) => d.date === date), unit = user.weightUnit;
   const due = programs.flatMap((p) => p.items.filter((i) => i.date === date && i.status !== "taken").map((i) => ({ peptide: p.peptide, doseMg: i.doseMg })));
   // With two doses on one day, open the form on the one whose button was pressed.
   const planned = due.find((d) => typeof wanted === "string" && samePeptide(d.peptide, wanted)) ?? due[0];

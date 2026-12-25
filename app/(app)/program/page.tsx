@@ -22,11 +22,11 @@ export default async function ProgramPage() {
         <GuestProgram /></section></>
   );
   const store = storeFor(db(), user.id);
-  const { today, programs } = overview(user, store);
+  const { today, programs } = await overview(user, store);
   return (
     <>
       <div className="title"><h1>Program</h1></div>
-      <CarriedProgram programs={store.programs()} today={today} />
+      <CarriedProgram programs={programs.map(({ id, peptide, startDate, intervalDays, steps }) => ({ id, peptide, startDate, intervalDays, steps }))} today={today} />
       {programs.map((p) => (
         <section key={p.id} className="card">
           <div className="card-head"><h2>{p.peptide}</h2><form action={deleteProgram}><input type="hidden" name="id" value={p.id} /><ConfirmButton question={`Delete the ${p.peptide} program? Logged doses stay.`}>Delete program</ConfirmButton></form></div>

@@ -1,5 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import type { Db } from "./db";
 import type { WeightUnit } from "./analysis";
 import type { User } from "./store";
 
@@ -27,53 +27,58 @@ export async function checkPassword(pw: string, stored: string): Promise<boolean
 }
 
 /** Open to anyone who can reach the site. With ALLOW_SIGNUPS=false, open only until the first real account exists. */
-export function signupsOpen(db: DatabaseSync): boolean {
-  return process.env.ALLOW_SIGNUPS !== "false" || !db.prepare("SELECT 1 FROM users WHERE email NOT LIKE '%@demo.test' LIMIT 1").get();
+export async function signupsOpen(db: () => Db): Promise<boolean> {
+  return process.env.ALLOW_SIGNUPS !== "false" || !(await db().all("SELECT 1 FROM users WHERE email NOT LIKE '%@demo.test' LIMIT 1")).length;
 }
-export async function createUser(db: DatabaseSync, u: { email: string; password: string; timezone: string }): Promise<number> {
+/** Returns the new id, or null if the email is taken. */
+export async function createUser(db: Db, u: { email: string; password: string; timezone: string }): Promise<number | null> {
   const hash = await hashPassword(u.password);
-  return Number(db.prepare("INSERT INTO users (email, password_hash, timezone) VALUES (?,?,?)").run(u.email, hash, u.timezone).lastInsertRowid);
+  const [row] = await db.all("INSERT INTO users (email, password_hash, timezone) VALUES ($1,$2,$3) ON CONFLICT (lower(email)) DO NOTHING RETURNING id", u.email, hash, u.timezone);
+  return row ? (row.id as number) : null;
 }
 
+const hashFor = async (db: Db, userId: number) => (await db.all("SELECT password_hash FROM users WHERE id = $1", userId))[0]?.password_hash as string | undefined;
 let decoy: Promise<string> | undefined;
 /** Returns the user id, or null. Does the same work for an unknown email, so timing does not reveal who has an account. */
-export async function verifyLogin(db: DatabaseSync, email: string, password: string): Promise<number | null> {
-  const row = db.prepare("SELECT id, password_hash FROM users WHERE email = ?").get(email) as { id: number; password_hash: string } | undefined;
-  const ok = await checkPassword(password, row?.password_hash ?? (await (decoy ??= hashPassword("decoy"))));
-  return ok && row ? row.id : null;
+export async function verifyLogin(db: Db, email: string, password: string): Promise<number | null> {
+  const [row] = await db.all("SELECT id, password_hash FROM users WHERE lower(email) = lower($1)", email);
+  const ok = await checkPassword(password, (row?.password_hash as string | undefined) ?? (await (decoy ??= hashPassword("decoy"))));
+  return ok && row ? (row.id as number) : null;
 }
-export async function changePassword(db: DatabaseSync, userId: number, current: string, next: string): Promise<boolean> {
-  const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as { password_hash: string };
-  if (!(await checkPassword(current, row.password_hash))) return false;
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(next), userId);
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+/** Checks the password of someone already signed in. */
+export async function passwordIs(db: Db, userId: number, password: string): Promise<boolean> {
+  const hash = await hashFor(db, userId);
+  return hash !== undefined && checkPassword(password, hash);
+}
+/** Saves a new password and signs out every device. */
+export async function setPassword(db: Db, userId: number, hash: string) {
+  await db.run("UPDATE users SET password_hash = $1 WHERE id = $2", hash, userId);
+  await db.run("DELETE FROM sessions WHERE user_id = $1", userId);
+}
+export async function changePassword(db: Db, userId: number, current: string, next: string): Promise<boolean> {
+  if (!(await passwordIs(db, userId, current))) return false;
+  const hash = await hashPassword(next);
+  await db.transaction((tx) => setPassword(tx, userId, hash));
   return true;
 }
 
 /** Removes the account and, through the foreign keys, everything entered in it. */
-export async function deleteUser(db: DatabaseSync, userId: number, password: string): Promise<boolean> {
-  const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as { password_hash: string } | undefined;
-  if (!row || !(await checkPassword(password, row.password_hash))) return false;
-  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
-  // Deleted entries are overwritten, and this empties the side file that still held them.
-  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-  return true;
+export async function deleteUser(db: Db, userId: number, password: string): Promise<boolean> {
+  return (await passwordIs(db, userId, password)) && (await db.run("DELETE FROM users WHERE id = $1", userId)) === 1;
 }
 
 /** The browser gets the token. The database only keeps its hash. */
-export function createSession(db: DatabaseSync, userId: number, now = Date.now()): { token: string; expires: Date } {
+export async function createSession(db: Db, userId: number, now = Date.now()): Promise<{ token: string; expires: Date }> {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(now + SESSION_DAYS * 86_400_000);
-  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
-  db.prepare("INSERT INTO sessions VALUES (?,?,?)").run(digest(token), userId, expires.getTime());
+  await db.run("INSERT INTO sessions VALUES ($1,$2,$3)", digest(token), userId, expires.getTime());
   return { token, expires };
 }
-export function endSession(db: DatabaseSync, token: string) {
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(digest(token));
+export async function endSession(db: Db, token: string) {
+  await db.run("DELETE FROM sessions WHERE token_hash = $1", digest(token));
 }
-export function userForToken(db: DatabaseSync, token: string, now = Date.now()): User | null {
-  const r = db.prepare(`SELECT u.id, u.email, u.timezone, u.weight_unit, u.goal_kg FROM sessions s JOIN users u ON u.id = s.user_id
-                        WHERE s.token_hash = ? AND s.expires_at > ?`).get(digest(token), now) as
-    { id: number; email: string; timezone: string; weight_unit: WeightUnit; goal_kg: number | null } | undefined;
-  return r ? { id: r.id, email: r.email, timezone: r.timezone, weightUnit: r.weight_unit, goalKg: r.goal_kg } : null;
+export async function userForToken(db: Db, token: string, now = Date.now()): Promise<User | null> {
+  const [r] = await db.all(`SELECT u.id, u.email, u.timezone, u.weight_unit, u.goal_kg FROM sessions s JOIN users u ON u.id = s.user_id
+                            WHERE s.token_hash = $1 AND s.expires_at > $2`, digest(token), now);
+  return r ? { id: r.id as number, email: r.email as string, timezone: r.timezone as string, weightUnit: r.weight_unit as WeightUnit, goalKg: r.goal_kg as number | null } : null;
 }
