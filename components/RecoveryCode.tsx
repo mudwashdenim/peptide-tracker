@@ -6,9 +6,10 @@ import { ActionForm } from "./ActionForm";
 
 /** Makes a code and shows it this once. */
 export function RecoveryCode({ email, needsPassword, replaces, onward }: { email: string; needsPassword: boolean; replaces: boolean; onward: string }) {
-  const [code, setCode] = useState(""), [copied, setCopied] = useState("");
+  const [code, setCode] = useState(""), [copied, setCopied] = useState(""), [ask, setAsk] = useState(needsPassword);
   async function make(f: FormData): Promise<Result> {
-    const { code, ...rest } = await createRecoveryCode(f);
+    const { code, askPassword, ...rest } = await createRecoveryCode(f);
+    if (askPassword) setAsk(true);
     if (code) setCode(code);
     return rest;
   }
@@ -26,8 +27,8 @@ export function RecoveryCode({ email, needsPassword, replaces, onward }: { email
   );
   return (
     <ActionForm action={make} submit={replaces ? "Create a new code" : "Create my code"} busy="Creating…"
-      after={!needsPassword && <p className="muted"><Link href={onward}>Skip for now</Link>. You can create one later in Settings.</p>}>
-      {needsPassword && <><input type="hidden" name="username" autoComplete="username" value={email} readOnly />
+      after={!ask && <p className="muted"><Link href={onward}>Skip for now</Link>. You can create one later in Settings.</p>}>
+      {ask && <><input type="hidden" name="username" autoComplete="username" value={email} readOnly />
         <label>Your password<input name="password" type="password" autoComplete="current-password" required /></label></>}
       {replaces && <p className="muted">The code you have now will stop working.</p>}
     </ActionForm>

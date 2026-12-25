@@ -9,7 +9,7 @@ import { MAX_DOSE_MG, MAX_VIAL_MG, MAX_WATER_ML, parseAmount, toMg, type MassUni
 import { EFFECTS, SITES } from "@/lib/options";
 import { allow, clear, forgive } from "@/lib/limits";
 import { NEXT, NUMBER, TOO_BIG, nextFrom, oneLine, parseProgram, planFromJson } from "@/lib/program";
-import { makeCode, offerCode, resetWithCode } from "@/lib/recovery";
+import { codeStatus, makeCode, offerCode, resetWithCode } from "@/lib/recovery";
 import { requireUser, startSession, stopSession, visitor } from "@/lib/session";
 import { storeFor } from "@/lib/store";
 
@@ -71,11 +71,14 @@ export async function updatePassword(f: FormData): Promise<Result> {
   return { ok: "Password changed. Other devices were signed out." };
 }
 /** The code is in the reply once and never stored, so it can't be shown again. */
-export async function createRecoveryCode(f: FormData): Promise<Result & { code?: string }> {
+export async function createRecoveryCode(f: FormData): Promise<Result & { code?: string; askPassword?: boolean }> {
   const { user } = await requireUser();
+  const password = String(f.get("password") ?? "").slice(0, 200);
+  // The page may have been open since before the password was needed, so it has no box for it yet.
+  if (!password && codeStatus(db(), user.id).needsPassword) return { error: "Enter your password to create a code.", askPassword: true };
   if (!allow(db(), "password", String(user.id))) return { error: TRY_LATER };
   if (tooBusy()) return { error: BUSY };
-  const code = await makeCode(db(), user.id, String(f.get("password") ?? "").slice(0, 200));
+  const code = await makeCode(db(), user.id, password);
   if (!code) return { error: "That password is wrong." };
   clear(db(), "password", String(user.id));
   return { code };

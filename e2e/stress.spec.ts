@@ -331,7 +331,7 @@ test("SIT-40 A forgotten password is reset with the recovery code, once", async 
   await other.context().close(); await page.context().close();
 });
 
-test("SIT-41 Resetting can't be hammered, and codes can't be made from a borrowed sign-in", async ({ browser }) => {
+test("SIT-41 Resetting can't be hammered, and replacing a code needs the password", async ({ browser }) => {
   const owner = await join(browser, "careful@sit.example", "198.51.100.13");
   await owner.getByRole("button", { name: "Create my code" }).click();
   await expect(owner.locator(".code")).toBeVisible();
@@ -349,8 +349,24 @@ test("SIT-41 Resetting can't be hammered, and codes can't be made from a borrowe
   await owner.goto("/recovery");
   await owner.locator("[name=password]").evaluate((e) => e.remove());
   await owner.getByRole("button", { name: "Create a new code" }).click();
-  await says(owner, "password is wrong");
+  await says(owner, "Enter your password");
   expect(made).toHaveLength(1);
   expect(row()).toEqual(before);
   await page.context().close(); await owner.context().close();
+});
+
+test("SIT-42 A recovery page left open past 15 minutes asks for the password", async ({ browser }) => {
+  const page = await join(browser, "slow@sit.example", "198.51.100.14"), id = userId("slow@sit.example");
+  await expect(page.locator("[name=password]")).toHaveCount(0);
+  write((db) => db.prepare("UPDATE recovery SET free_until = ? WHERE user_id = ?").run(Date.now() - 1000, id));
+  await page.getByRole("button", { name: "Create my code" }).click();
+  await says(page, "Enter your password");
+  await expect(page.locator(".code")).toHaveCount(0);
+  await page.locator("[name=password]").fill("not-my-password");
+  await page.getByRole("button", { name: "Create my code" }).click();
+  await says(page, "password is wrong");
+  await page.locator("[name=password]").fill(PASSWORD);
+  await page.getByRole("button", { name: "Create my code" }).click();
+  await expect(page.locator(".code")).toBeVisible();
+  await page.context().close();
 });
