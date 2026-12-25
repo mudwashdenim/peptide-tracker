@@ -243,3 +243,44 @@ test("SIT-38 The browser is told to protect the session and the page", async ({ 
   expect(h.get("cache-control")).toContain("no-store");
   await page.context().close();
 });
+
+test("SIT-39 Deleting an account needs the password, signs out every device, and leaves everyone else alone", async ({ browser }) => {
+  const page = await join(browser, "leaving@sit.example", "198.51.100.9"), id = userId("leaving@sit.example"), today = localDate("America/New_York");
+  write((db) => {
+    db.prepare("INSERT INTO days (user_id, date, weight_kg, note) VALUES (?,?,?,?)").run(id, today, 90, "mine");
+    const vial = db.prepare("INSERT INTO vials (user_id, peptide, vial_mg, water_ml, mixed_on) VALUES (?,?,?,?,?)").run(id, "Retatrutide", 10, 2, today).lastInsertRowid;
+    db.prepare("INSERT INTO doses (user_id, peptide, date, dose_mg, vial_id) VALUES (?,?,?,?,?)").run(id, "Retatrutide", today, 2, vial);
+    db.prepare("INSERT INTO programs (user_id, peptide, start_date, interval_days, steps) VALUES (?,?,?,?,?)").run(id, "Retatrutide", today, 7, '[{"doseMg":2,"weeks":4}]');
+  });
+  const phone = await (await browser.newContext(from("198.51.100.10"))).newPage();
+  await signIn(phone, { email: "leaving@sit.example", password: PASSWORD });
+  const TABLES = ["days", "vials", "doses", "programs", "sessions"];
+  const others = () => [rows("SELECT * FROM users WHERE id <> ?", id), ...TABLES.map((t) => rows(`SELECT * FROM ${t} WHERE user_id <> ? ORDER BY rowid`, id))];
+  const before = others(), sent = record(page);
+  await page.goto("/settings");
+  await expect(page.getByRole("button", { name: "Delete everything" })).toBeHidden();
+  await page.getByText("Delete my account").click();
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await page.locator("[name=password]").fill("not-my-password");
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  expect(sent, "the box must be ticked").toHaveLength(0);
+  await page.getByLabel("I understand").check();
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await says(page, "Nothing was deleted");
+  expect(rows("SELECT * FROM doses WHERE user_id = ?", id)).toHaveLength(1);
+  await page.locator("[name=password]").fill(PASSWORD);
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await says(page, "have been deleted");
+  expect(rows("SELECT * FROM users WHERE id = ?", id)).toEqual([]);
+  for (const t of TABLES) expect(rows(`SELECT * FROM ${t} WHERE user_id = ?`, id), t).toEqual([]);
+  expect(others()).toEqual(before);
+  await phone.goto("/log");
+  await expect(phone.getByRole("button", { name: "Sign out" })).toBeHidden();
+  await phone.goto("/login");
+  await phone.locator("[name=email]").fill("leaving@sit.example"); await phone.locator("[name=password]").fill(PASSWORD);
+  await phone.getByRole("button", { name: "Sign in" }).click();
+  await says(phone, "don't match");
+  await phone.context().close(); await page.context().close();
+});

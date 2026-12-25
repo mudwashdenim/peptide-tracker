@@ -7,13 +7,14 @@ import { db } from "@/lib/db";
 import { NEXT, nextFrom } from "@/lib/program";
 import { currentUser } from "@/lib/session";
 export const metadata = { title: "Sign in" };
-export default async function Page({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const next = nextFrom((await searchParams).next);
+export default async function Page({ searchParams }: { searchParams: Promise<{ next?: string; deleted?: string }> }) {
+  const q = await searchParams, next = nextFrom(q.next);
   if (await currentUser()) redirect(next ? NEXT[next] : "/");
   return (
     <div className="auth">
       <Backdrop full />
       <h1>Sign in</h1>
+      {q.deleted && <p role="status" className="msg">Your account and everything in it have been deleted.</p>}
       {next === "program" && <p className="muted">Sign in to save your program.</p>}
       <div className="card"><AuthForm mode="in" next={next} /></div>
       {signupsOpen(db()) && <p className="muted">New here? <Link href={`/signup${next ? `?next=${next}` : ""}`}>Create an account</Link></p>}

@@ -50,6 +50,16 @@ export async function changePassword(db: DatabaseSync, userId: number, current: 
   return true;
 }
 
+/** Removes the account and, through the foreign keys, everything entered in it. */
+export async function deleteUser(db: DatabaseSync, userId: number, password: string): Promise<boolean> {
+  const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as { password_hash: string } | undefined;
+  if (!row || !(await checkPassword(password, row.password_hash))) return false;
+  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+  // Deleted entries are overwritten, and this empties the side file that still held them.
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  return true;
+}
+
 /** The browser gets the token. The database only keeps its hash. */
 export function createSession(db: DatabaseSync, userId: number, now = Date.now()): { token: string; expires: Date } {
   const token = randomBytes(32).toString("base64url");
