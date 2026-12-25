@@ -36,9 +36,9 @@ export default async function Overview() {
               {item ? <><p className="next-main">{p.due ? "Dose day" : `Next dose ${relativeDay(item.date, today).toLowerCase()}`}: {formatDose(item.doseMg)}</p>
                 <p className="muted">{formatDate(item.date)} · Step {item.step + 1} of {p.steps.length}{units !== null && units !== undefined && ` · ${formatDraw(units)} from your current vial`}</p></>
                 : <><p className="next-main">Program finished</p><p className="muted">Add steps to keep the schedule and reminders going.</p></>}
-              {p.unlogged && <p className="warn">Your {formatDate(p.unlogged.date, "short")} dose isn&apos;t logged. <Link href={`/log?date=${p.unlogged.date}`}>Log it if you took it</Link></p>}
+              {p.unlogged && <p className="warn">Your {formatDate(p.unlogged.date, "short")} dose isn&apos;t logged. <Link href={`/log?date=${p.unlogged.date}&peptide=${encodeURIComponent(p.peptide)}`}>Log it if you took it</Link></p>}
             </div>
-            <Link className={p.due ? "btn" : "btn quiet"} href={p.due ? "/log" : "/program"}>{p.due ? "Log dose" : "View program"}</Link>
+            <Link className={p.due ? "btn" : "btn quiet"} href={p.due ? `/log?peptide=${encodeURIComponent(p.peptide)}` : "/program"}>{p.due ? "Log dose" : "View program"}</Link>
           </section>
         );
       })}

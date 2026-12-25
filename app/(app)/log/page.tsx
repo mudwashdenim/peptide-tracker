@@ -8,16 +8,18 @@ import { addDays, formatDate, isDate, relativeDay } from "@/lib/dates";
 import { formatDose, formatNumber } from "@/lib/dosing";
 import { EFFECTS } from "@/lib/options";
 import { requireUser } from "@/lib/session";
-import { overview } from "@/lib/view";
+import { overview, samePeptide } from "@/lib/view";
 export const metadata = { title: "Log" };
 
-export default async function Log({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+export default async function Log({ searchParams }: { searchParams: Promise<{ date?: string; peptide?: string }> }) {
   const { user, store } = await requireUser();
   const { today, doses, vials, programs } = overview(user, store);
-  const asked = (await searchParams).date;
+  const { date: asked, peptide: wanted } = await searchParams;
   const date = typeof asked === "string" && isDate(asked) && asked <= today ? asked : today;
   const days = store.days(), day = days.find((d) => d.date === date), unit = user.weightUnit;
-  const planned = programs.flatMap((p) => p.items.filter((i) => i.date === date && i.status !== "taken").map((i) => ({ peptide: p.peptide, doseMg: i.doseMg })))[0];
+  const due = programs.flatMap((p) => p.items.filter((i) => i.date === date && i.status !== "taken").map((i) => ({ peptide: p.peptide, doseMg: i.doseMg })));
+  // With two doses on one day, open the form on the one whose button was pressed.
+  const planned = due.find((d) => typeof wanted === "string" && samePeptide(d.peptide, wanted)) ?? due[0];
   const byDate = new Map<string, { day?: (typeof days)[number]; doses: typeof doses }>();
   for (const d of days) byDate.set(d.date, { day: d, doses: [] });
   for (const d of doses) { const e = byDate.get(d.date) ?? { doses: [] }; e.doses.push(d); byDate.set(d.date, e); }
@@ -36,8 +38,8 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ da
             <label>Notes<textarea name="note" rows={3} maxLength={500} defaultValue={day?.note} /></label>
           </ActionForm></section>
         <section className="card"><h2>Dose</h2>
-          {planned && <p className="hint">Your program has {formatDose(planned.doseMg)} of {planned.peptide} on this day.</p>}
-          <DoseForm key={`${date}-${doses.length}`} date={date} today={today} vials={vials} peptide={planned?.peptide ?? programs[0]?.peptide ?? doses.at(-1)?.peptide ?? "Retatrutide"} doseMg={planned?.doseMg} />
+          {due.map((d) => <p key={d.peptide} className="hint">Your program has {formatDose(d.doseMg)} of {d.peptide} on this day.</p>)}
+          <DoseForm key={`${date}-${doses.length}-${planned?.peptide}`} date={date} today={today} vials={vials} peptide={planned?.peptide ?? programs[0]?.peptide ?? doses.at(-1)?.peptide ?? "Retatrutide"} doseMg={planned?.doseMg} />
         </section>
       </div>
       <section className="card"><h2>History</h2>

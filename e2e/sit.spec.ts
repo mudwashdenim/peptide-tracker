@@ -1,0 +1,274 @@
+import { expect, test, type Page } from "@playwright/test";
+import { DEMO, NY, PAGES, TESTER, demoLogin, localDate, rows, signIn, userId } from "./helpers";
+
+const status = (page: Page, text: string | RegExp) => expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
+const card = (page: Page, heading: string) => page.locator("section.card").filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
+
+test.describe("Accounts", () => {
+  test("SIT-01 Signed-out visitors see only the sign-in page", async ({ page, request }) => {
+    for (const path of PAGES) { await page.goto(path); await expect(page).toHaveURL(/\/login$/); }
+    for (const path of ["/api/export", "/api/reminders?program=1&time=09:00"]) expect((await request.get(path)).status()).toBe(401);
+  });
+  test("SIT-02 The first real person can sign up, then sign-ups close", async ({ page }) => {
+    await page.goto("/signup");
+    await page.locator("[name=email]").fill(TESTER.email);
+    await page.locator("[name=password]").fill(TESTER.password);
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByText("Set up your dose program")).toBeVisible();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto("/signup");
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByText("Create an account")).toHaveCount(0);
+  });
+  test("SIT-03 Every example account signs in, and a wrong password doesn't", async ({ browser }) => {
+    for (const who of DEMO) { const c = await browser.newContext(); await signIn(await c.newPage(), who); await c.close(); }
+    const page = await (await browser.newContext()).newPage();
+    await page.goto("/login");
+    await page.locator("[name=email]").fill(demoLogin("steady").email);
+    await page.locator("[name=password]").fill("not-the-password");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await status(page, "don't match");
+    await expect(page).toHaveURL(/\/login$/);
+  });
+});
+
+test.describe("Example histories", () => {
+  test("SIT-04 Stepped program: overview totals match the database", async ({ page }) => {
+    await signIn(page, "steady");
+    const id = userId("steady@demo.test");
+    const w = rows<{ weight_kg: number }>("SELECT weight_kg FROM days WHERE user_id = ? AND weight_kg IS NOT NULL ORDER BY date", id).map((r) => r.weight_kg / 0.45359237);
+    const lost = w[0] - w.at(-1)!;
+    const tile = (name: string) => page.locator(".tile").filter({ hasText: name });
+    await expect(tile("Weight").locator("> b")).toHaveText(`${Number(w.at(-1)!.toFixed(1))}lb`);
+    await expect(tile("Lost so far").locator("> b")).toHaveText(`${Number(lost.toFixed(1))}lb`);
+    await expect(tile("Lost so far")).toContainText(`${Number(((lost / w[0]) * 100).toFixed(1))}%`);
+    await expect(tile("Goal progress").locator("> b")).toHaveText(`${Number((w.at(-1)! - 190).toFixed(1))}lb to go`);
+    // The last dose was 4 days ago on a weekly program.
+    await expect(page.getByText("Next dose in 3 days: 10 mg")).toBeVisible();
+    await expect(page.getByText("100 units from your current vial")).toBeVisible();
+    await expect(card(page, "Weight loss at each dose").locator(".rate")).toHaveCount(5);
+    await card(page, "Retatrutide").getByText("View as table").click();
+    await expect(card(page, "Retatrutide").locator("tbody tr", { hasText: "Taken" })).toHaveCount(18);
+  });
+  test("SIT-05 Missed and late doses are shown honestly", async ({ page }) => {
+    await signIn(page, "gaps");
+    await expect(page.getByText(/dose isn't logged/)).toBeVisible();
+    await expect(page.locator(".tile").filter({ hasText: "Weight" }).locator("> b")).toContainText("kg");
+    await page.goto("/program");
+    await page.getByText("Earlier doses").click();
+    await expect(page.locator("tr.missed")).toHaveCount(3);
+    await expect(page.locator("tr.taken")).toHaveCount(11);
+    await expect(page.locator("tr.taken").filter({ hasText: /Taken \w{3} \d/ })).toHaveCount(2);
+  });
+  test("SIT-06 A finished program says so, and doses after it still count", async ({ page }) => {
+    await signIn(page, "plateau");
+    await expect(page.getByText("Program finished")).toBeVisible();
+    await expect(page.getByText(/^Dose day/)).toHaveCount(0);
+    await card(page, "Retatrutide").getByText("View as table").click();
+    await expect(card(page, "Retatrutide").locator("tbody tr")).toHaveCount(34);
+    const last = card(page, "Weight loss at each dose").locator("tbody tr").last();
+    await expect(last).toContainText("8 mg");
+    await expect(last.locator("td").nth(2)).toHaveText("22");
+  });
+  test("SIT-07 Two peptides stay separate, and an oversized draw is flagged", async ({ page }) => {
+    await signIn(page, "two");
+    await expect(page.getByText("Dose day: 4 mg")).toBeVisible();
+    await expect(page.getByText(/120 units \(more than a 100-unit syringe holds\)/)).toBeVisible();
+    await expect(page.getByText("Dose day: 0.25 mg (250 mcg)")).toBeVisible();
+    await expect(page.getByText(/10 units from your current vial/)).toBeVisible();
+    await expect(card(page, "Retatrutide")).toBeVisible();
+    await page.getByLabel("Peptide", { exact: true }).selectOption("BPC-157");
+    await card(page, "BPC-157").getByText("View as table").click();
+    await expect(card(page, "BPC-157").locator("tbody tr", { hasText: "Taken" })).toHaveCount(16);
+    // Each dose button opens the form on its own peptide.
+    for (const [name, mg] of [["BPC-157", "0.25"], ["Retatrutide", "4"]]) {
+      await page.goto("/");
+      await page.locator("section.next").filter({ hasText: name }).getByRole("link", { name: "Log dose" }).click();
+      await expect(page.locator("[name=peptide]")).toHaveValue(name);
+      await expect(page.locator("[name=amount]")).toHaveValue(mg);
+    }
+  });
+  test("SIT-08 A brand new account has a clear starting point on every page", async ({ page }) => {
+    await signIn(page, "new");
+    await expect(page.getByText("Set up your dose program")).toBeVisible();
+    await expect(page.getByText("No weigh-ins in this range.")).toBeVisible();
+    await page.goto("/log");
+    await expect(page.getByText("Nothing logged yet.")).toBeVisible();
+    await page.goto("/program");
+    await expect(page.getByLabel("Step 1 dose")).toHaveValue("");
+  });
+});
+
+test.describe("Calculator", () => {
+  // Expected values worked by hand: mg in vial / mL water * units / 100.
+  test("SIT-09 Gives the right dose and units", async ({ page }) => {
+    await signIn(page, TESTER);
+    await page.goto("/calculator");
+    const [vial, water, amount] = [page.getByLabel("Peptide in the vial"), page.getByLabel("Bac water added"), page.locator(".split .row").nth(1).locator("input")];
+    const hero = page.locator(".hero");
+    for (const [v, w, u, dose] of [["10", "2", "20", "1 mg"], ["5", "2", "10", "0.25 mg (250 mcg)"], ["12", "2.4", "40", "2 mg"], ["30", "3", "80", "8 mg"]]) {
+      await vial.fill(v); await water.fill(w); await amount.fill(u);
+      await expect(hero).toHaveText(dose);
+    }
+    await page.getByRole("button", { name: "Dose to units" }).click();
+    await vial.fill("5"); await water.fill("2"); await amount.fill("250");
+    await page.getByLabel("Dose unit").selectOption("mcg");
+    await expect(hero).toHaveText("10 units");
+    await page.getByLabel("Dose unit").selectOption("mg");
+    await expect(page.getByText(/more than the whole vial holds/)).toBeVisible();
+    await amount.fill("2,5");
+    await expect(page.getByText(/no commas/)).toBeVisible();
+    await expect(hero).toHaveCount(0);
+  });
+  test("SIT-10 A saved vial carries through to dosing and what's left", async ({ page }) => {
+    await signIn(page, TESTER);
+    await page.goto("/calculator");
+    await page.getByLabel("Peptide in the vial").fill("10");
+    await page.getByLabel("Bac water added").fill("2");
+    await page.getByRole("button", { name: "Save vial" }).click();
+    await status(page, "Saved as your current vial");
+    await page.goto("/log");
+    await page.locator("[name=amount]").fill("2");
+    await expect(page.getByText("2 mg is 40 units on a U-100 syringe")).toBeVisible();
+    await page.getByRole("button", { name: "Log dose" }).click();
+    await expect(page.locator(".history")).toContainText("Retatrutide 2 mg");
+    await page.locator("[name=amount]").fill("2");
+    await page.getByRole("button", { name: "Log dose" }).click();
+    await status(page, "already logged Retatrutide");
+    await page.goto("/calculator");
+    await expect(card(page, "Current vials")).toContainText("8 mg");
+  });
+});
+
+test.describe("Logging and programs", () => {
+  test("SIT-11 A day can be saved, corrected and deleted, and bad input is refused", async ({ page }) => {
+    page.on("dialog", (d) => d.accept());
+    await signIn(page, TESTER);
+    const day = localDate(NY, -1), weight = page.locator("[name=weight]"), save = page.getByRole("button", { name: "Save day" });
+    await page.goto(`/log?date=${day}`);
+    for (const [bad, why] of [["2,5", /no commas/], ["2000", /doesn't look like/], ["abc", /plain number/]] as const) {
+      await weight.fill(bad); await save.click(); await status(page, why); await expect(weight).toHaveValue(bad);
+    }
+    await weight.fill("201.4"); await page.getByRole("checkbox", { name: "Nausea" }).check(); await save.click(); await status(page, "Day saved");
+    await weight.fill("200.2"); await save.click();
+    await expect(page.locator(".history li", { hasText: "200.2 lb" })).toContainText("Nausea");
+    expect(rows("SELECT * FROM days WHERE user_id = ? AND date = ?", userId(TESTER.email), day)).toHaveLength(1);
+    await page.locator(".history li", { hasText: "200.2 lb" }).getByRole("button", { name: /Delete entry/ }).click();
+    await expect(page.locator(".history")).not.toContainText("200.2 lb");
+    await page.goto(`/log?date=${localDate(NY, 30)}`);
+    await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+  });
+  test("SIT-12 A stepped program raises the dose on the right dates", async ({ page }) => {
+    await signIn(page, TESTER);
+    await page.goto("/program");
+    // A week out, because SIT-10 logged a dose today and a dose a day early counts as taken.
+    const start = localDate(NY, 7);
+    await page.locator("[name=startDate]").fill(start);
+    for (const [label, value] of [["Start at (mg)", "1"], ["Go up by (mg)", "2"], ["Every (weeks)", "4"], ["Stop at (mg)", "6"]]) await page.getByLabel(label).fill(value);
+    await page.getByRole("button", { name: "Fill in steps" }).click();
+    await page.getByRole("button", { name: "Save program" }).click();
+    const table = page.locator("tr.upcoming");
+    await expect(table).toHaveCount(16);
+    const shown = (n: number) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(Date.parse(start) + n * 86_400_000));
+    for (const [row, dose] of [[0, "1 mg"], [3, "1 mg"], [4, "3 mg"], [8, "5 mg"], [12, "6 mg"]] as const) {
+      await expect(table.nth(row)).toContainText(shown(row * 7));
+      await expect(table.nth(row).locator("td").nth(2)).toHaveText(dose);
+    }
+  });
+  test("SIT-13 Reminders cover every remaining dose and can stay discreet", async ({ page }) => {
+    await signIn(page, TESTER);
+    const id = rows("SELECT id FROM programs WHERE user_id = ?", userId(TESTER.email))[0].id;
+    const get = async (extra: string) => (await page.request.get(`/api/reminders?program=${id}&time=20:15${extra}`)).text();
+    const quiet = await get("&discreet=1"), full = await get("");
+    expect(quiet.match(/BEGIN:VEVENT/g)).toHaveLength(16);
+    expect(quiet.match(/BEGIN:VALARM/g)).toHaveLength(16);
+    expect(quiet).toContain(`DTSTART:${localDate(NY, 7).replaceAll("-", "")}T201500`);
+    expect(quiet).not.toMatch(/retatrutide|mg/i);
+    expect(full).toContain("SUMMARY:Dose day: Retatrutide 1 mg");
+    expect((await page.request.get(`/api/reminders?program=${id}&time=25:00`)).status()).toBe(400);
+  });
+});
+
+test.describe("Privacy", () => {
+  test("SIT-14 One account can't read or change another's entries", async ({ page }) => {
+    page.on("dialog", (d) => d.accept());
+    await signIn(page, "gaps");
+    const mine = userId("gaps@demo.test"), theirs = userId("steady@demo.test");
+    const program = rows("SELECT id FROM programs WHERE user_id = ?", theirs)[0].id;
+    expect((await page.request.get(`/api/reminders?program=${program}&time=09:00`)).status()).toBe(404);
+    const data = await (await page.request.get("/api/export")).json();
+    expect(data.settings.id).toBe(mine);
+    expect(data.doses).toHaveLength(Number(rows("SELECT count(*) n FROM doses WHERE user_id = ?", mine)[0].n));
+    // Tamper with the page to aim a delete at the other person's dose.
+    const target = Number(rows("SELECT id FROM doses WHERE user_id = ? LIMIT 1", theirs)[0].id);
+    const before = rows("SELECT count(*) n FROM doses")[0].n;
+    await page.goto("/log");
+    const form = page.locator("form:has([name=id])").first();
+    await form.locator("[name=id]").evaluate((el, id) => { (el as HTMLInputElement).value = String(id); }, target);
+    const reply = page.waitForResponse((r) => r.request().method() === "POST");
+    await form.getByRole("button").click();
+    expect((await reply).status()).toBeLessThan(400);
+    expect(rows("SELECT count(*) n FROM doses")[0].n).toBe(before);
+    expect(rows("SELECT id FROM doses WHERE id = ?", target)).toHaveLength(1);
+  });
+  test("SIT-15 Changing a password signs out other devices", async ({ browser }) => {
+    const [a, b] = [await (await browser.newContext()).newPage(), await (await browser.newContext()).newPage()];
+    await signIn(a, TESTER); await signIn(b, TESTER);
+    await a.goto("/settings");
+    await a.locator("[name=current]").fill(TESTER.password);
+    await a.locator("[name=next]").fill("a-second-sit-password");
+    await a.getByRole("button", { name: "Change password" }).click();
+    await status(a, "Password changed");
+    await b.goto("/"); await expect(b).toHaveURL(/\/login$/);
+    await a.goto("/"); await expect(a.getByRole("heading", { name: "Overview" })).toBeVisible();
+  });
+  test("SIT-16 Repeated wrong passwords lock that email for a while", async ({ page }) => {
+    await page.goto("/login");
+    await page.locator("[name=email]").fill("guess@sit.example");
+    for (let i = 0; i < 9; i++) {
+      await page.locator("[name=password]").fill(`wrong-${i}`);
+      const reply = page.waitForResponse((r) => r.request().method() === "POST");
+      await page.getByRole("button", { name: /Sign in/ }).click();
+      await reply;
+      await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    }
+    await status(page, "Too many attempts");
+  });
+});
+
+test.describe("Look and settings", () => {
+  test("SIT-17 Units and theme changes apply and stick", async ({ page }) => {
+    await signIn(page, "plateau");
+    const kg = Number(rows("SELECT weight_kg FROM days WHERE user_id = ? AND weight_kg IS NOT NULL ORDER BY date DESC LIMIT 1", userId("plateau@demo.test"))[0].weight_kg);
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Dark" }).click();
+    await page.locator("[name=goal]").fill("75");
+    await page.locator("[name=weightUnit]").selectOption("kg");
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect.poll(() => rows("SELECT weight_unit FROM users WHERE email = 'plateau@demo.test'")[0].weight_unit).toBe("kg");
+    await page.goto("/");
+    await expect(page.locator(".tile").first().locator("> b")).toHaveText(`${Number(kg.toFixed(1))}kg`);
+    await expect(page.getByText("Goal 75 kg")).toBeVisible();
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  });
+  test("SIT-18 Every page fits a phone and a computer without errors", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const problems: string[] = [];
+    for (const who of DEMO) {
+      const page = await (await browser.newContext({ baseURL: "http://localhost:3200" })).newPage();
+      page.on("pageerror", (e) => problems.push(`${who}: ${e.message}`));
+      page.on("console", (m) => { if (m.type() === "error") problems.push(`${who} ${page.url()}: ${m.text()}`); });
+      await signIn(page, who);
+      for (const width of [375, 1200]) for (const path of PAGES) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(path);
+        await expect(page.locator("main")).toBeVisible();
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (over > 0) problems.push(`${who} ${path} is ${over}px too wide at ${width}`);
+      }
+      await page.context().close();
+    }
+    expect(problems).toEqual([]);
+  });
+});

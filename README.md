@@ -26,6 +26,10 @@ npm run app
 
 Open http://localhost:3000. The first visitor creates the account, and sign-ups then close. Set `ALLOW_SIGNUPS=true` to let others join.
 
+## Example accounts
+
+`npm run demo` adds five accounts with made-up histories: a stepped program, missed doses, a plateau, two peptides at once, and a brand new user. It writes their logins to `data/demo-logins.txt`, which git ignores. Run it again to bring the dates up to today. Only use it on a private copy, never on a site other people can reach.
+
 ## Your data
 
 Entries are stored in `data/tracker.db` on the computer running the site. Git ignores that folder, so health data never reaches GitHub, and GitHub is **not a backup**. Use Settings, "Download my data", or copy the `data` folder while the site is stopped.
@@ -42,4 +46,4 @@ The trend line is smoothed weight, so a day of water weight barely moves it. It 
 
 ## Development
 
-`npm run dev` starts a development server, `npm test` runs the tests and `npm run typecheck` checks types. It uses Next.js, Node's built-in SQLite, and the DM Sans font (SIL Open Font License), with no paid or outside services. Every query is limited to the signed-in user in `lib/store.ts`.
+`npm run dev` starts a development server, `npm test` runs the unit tests, `npm run sit` runs the system tests in Chrome against a throwaway database and `npm run typecheck` checks types. It uses Next.js, Node's built-in SQLite, and the DM Sans font (SIL Open Font License), with no paid or outside services. Every query is limited to the signed-in user in `lib/store.ts`.

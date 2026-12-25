@@ -12,6 +12,8 @@
     "start": "next start",
     "app": "next build && next start -H 127.0.0.1 -p 3000",
     "test": "vitest run",
+    "demo": "tsx scripts/demo.ts",
+    "sit": "playwright test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -22,9 +24,11 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

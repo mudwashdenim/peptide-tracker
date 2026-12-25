@@ -21,6 +21,10 @@ describe("schedule", () => {
     const m = matchSchedule(buildSchedule(plan), [{ date: "2026-03-02", doseMg: 1 }], 7, "2026-03-15");
     expect(m.slice(0, 4).map((x) => x.status)).toEqual(["taken", "missed", "due", "upcoming"]);
   });
+  it("counts a dose taken a day early, so it is never offered twice", () => {
+    const m = matchSchedule(buildSchedule(plan), [{ date: "2026-03-07", doseMg: 1 }], 7, "2026-03-07");
+    expect(m[1]).toMatchObject({ date: "2026-03-08", status: "taken", takenOn: "2026-03-07" });
+  });
   it("never uses one logged dose for two planned days", () => {
     const daily = buildSchedule({ startDate: "2026-03-01", intervalDays: 1, steps: [{ doseMg: 1, weeks: 1 }] });
     const m = matchSchedule(daily, [{ date: "2026-03-02", doseMg: 1 }], 1, "2026-03-03");
