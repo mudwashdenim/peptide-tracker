@@ -41,6 +41,7 @@ Entries are stored in `data/tracker.db` on the computer running the site. Git ig
 - Every query is limited to the signed-in user, and every action is tested against another person's entries.
 - Passwords are stored as scrypt hashes. Sign-in, sign-up and password changes have attempt limits, kept in the database.
 - Limits by visitor use the address the hosting provider reports, so put the site behind a proxy that sets `X-Forwarded-For`.
+- A forgotten password is reset with a one-time recovery code, shown once and stored only as a hash. No email service is needed. Someone who loses both can't get back in.
 - Settings, "Delete account" removes the account and every entry in it, and overwrites them in the database file. Backups you copied yourself are not touched.
 - Pages may only load this site's own files, and nothing is sent anywhere else.
 

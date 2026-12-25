@@ -28,7 +28,7 @@ const replay = async (s: Sent, headers: Record<string, string>, change = (b: str
   return { status: r.status, text: await r.text() };
 };
 const cookies = async (page: Page) => (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
-const everything = () => ["users", "days", "doses", "vials", "programs", "sessions"].map((t) => rows(`SELECT * FROM ${t} ORDER BY rowid`));
+const everything = () => ["users", "days", "doses", "vials", "programs", "sessions", "recovery"].map((t) => rows(`SELECT * FROM ${t} ORDER BY rowid`));
 const says = (page: Page, text: string | RegExp) => expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
 
 test("SIT-30 No action can touch another account, a signed-out one, or run from another site", async ({ browser }) => {
@@ -191,7 +191,7 @@ test("SIT-36 Accessibility checks pass on every page, light and dark", async ({ 
   for (const who of ["visitor", "two", "gaps"] as const) for (const colorScheme of ["light", "dark"] as const) {
     const page = await (await browser.newContext(from("198.51.100.6", { colorScheme, reducedMotion: "reduce", viewport: { width: 390, height: 844 } }))).newPage();
     if (who !== "visitor") await signIn(page, who);
-    for (const path of who === "visitor" ? ["/login", "/signup", ...PAGES.slice(1)] : PAGES) {
+    for (const path of who === "visitor" ? ["/login", "/signup", "/forgot", ...PAGES.slice(1)] : [...PAGES, "/recovery"]) {
       await page.goto(path); await page.waitForTimeout(150);
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
       for (const x of violations) found.push(`${who} ${path} ${colorScheme} ${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + (n.any[0]?.message ?? "")).join(" | ")}`);
@@ -254,7 +254,7 @@ test("SIT-39 Deleting an account needs the password, signs out every device, and
   });
   const phone = await (await browser.newContext(from("198.51.100.10"))).newPage();
   await signIn(phone, { email: "leaving@sit.example", password: PASSWORD });
-  const TABLES = ["days", "vials", "doses", "programs", "sessions"];
+  const TABLES = ["days", "vials", "doses", "programs", "sessions", "recovery"];
   const others = () => [rows("SELECT * FROM users WHERE id <> ?", id), ...TABLES.map((t) => rows(`SELECT * FROM ${t} WHERE user_id <> ? ORDER BY rowid`, id))];
   const before = others(), sent = record(page);
   await page.goto("/settings");
@@ -283,4 +283,74 @@ test("SIT-39 Deleting an account needs the password, signs out every device, and
   await phone.getByRole("button", { name: "Sign in" }).click();
   await says(phone, "don't match");
   await phone.context().close(); await page.context().close();
+});
+
+test("SIT-40 A forgotten password is reset with the recovery code, once", async ({ browser }) => {
+  const page = await join(browser, "forgetful@sit.example", "198.51.100.11"), id = userId("forgetful@sit.example"), CODE = /^([0-9A-Z]{4}-){4}[0-9A-Z]{4}$/;
+  await expect(page).toHaveURL(/\/recovery$/);
+  await page.getByRole("button", { name: "Create my code" }).click();
+  await expect(page.locator(".code")).toHaveText(CODE);
+  const code = (await page.locator(".code").textContent())!;
+  expect(JSON.stringify(rows("SELECT * FROM recovery"))).not.toContain(code);
+  await page.getByRole("link", { name: "I've saved it" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  // It can't be seen again, and replacing it needs the password, so an unlocked phone isn't enough.
+  await page.goto("/settings");
+  await expect(page.getByText("You created a code on")).toBeVisible();
+  await page.getByRole("link", { name: "Replace my code" }).click();
+  await expect(page.locator(".code")).toHaveCount(0);
+  await page.locator("[name=password]").fill("not-my-password");
+  await page.getByRole("button", { name: "Create a new code" }).click();
+  await says(page, "password is wrong");
+
+  const reset = async (p: Page, email: string, c: string, next: string) => {
+    await p.goto("/login"); await p.getByRole("link", { name: "Forgot your password?" }).click();
+    await expect(p.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+    await p.locator("[name=email]").fill(email); await p.locator("[name=code]").fill(c); await p.locator("[name=next]").fill(next);
+    await p.getByRole("button", { name: "Set new password" }).click();
+  };
+  const other = await (await browser.newContext(from("198.51.100.12"))).newPage(), hash = () => rows("SELECT password_hash FROM users ORDER BY id");
+  const before = hash(), refused = "That email and code don't match";
+  await reset(other, "forgetful@sit.example", "0000-0000-0000-0000-0000", "brand-new-password"); await says(other, refused);
+  await reset(other, "neighbor@sit.example", code, "brand-new-password"); await says(other, refused);
+  await reset(other, "no-such-person@sit.example", code, "brand-new-password"); await says(other, refused);
+  expect(hash()).toEqual(before);
+  await reset(other, "Forgetful@sit.example", ` ${code.toLowerCase().replaceAll("-", " ")} `, "brand-new-password");
+  await says(other, "Your password is changed");
+  // The old device is signed out, the old password and the used code stop working, and nobody else changed.
+  await page.goto("/log");
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeHidden();
+  expect(rows("SELECT u.id FROM users u").length).toBe(before.length);
+  expect(hash().filter((h, i) => h.password_hash !== before[i].password_hash)).toHaveLength(1);
+  await reset(page, "forgetful@sit.example", code, "another-new-password"); await says(page, refused);
+  await other.getByRole("button", { name: "Create my code" }).click();
+  await expect(other.locator(".code")).toHaveText(CODE);
+  expect(await other.locator(".code").textContent()).not.toBe(code);
+  await signIn(page, { email: "forgetful@sit.example", password: "brand-new-password" });
+  expect(rows("SELECT * FROM sessions WHERE user_id = ?", id)).toHaveLength(2);
+  await other.context().close(); await page.context().close();
+});
+
+test("SIT-41 Resetting can't be hammered, and codes can't be made from a borrowed sign-in", async ({ browser }) => {
+  const owner = await join(browser, "careful@sit.example", "198.51.100.13");
+  await owner.getByRole("button", { name: "Create my code" }).click();
+  await expect(owner.locator(".code")).toBeVisible();
+  const page = await (await browser.newContext(from("203.0.113.60"))).newPage(), sent = record(page);
+  await page.goto("/forgot");
+  await page.locator("[name=email]").fill("careful@sit.example"); await page.locator("[name=code]").fill("1111-1111-1111-1111-1111"); await page.locator("[name=next]").fill("brand-new-password");
+  await page.getByRole("button", { name: "Set new password" }).click();
+  await says(page, "don't match");
+  const tries = await Promise.all(Array.from({ length: 20 }, () => replay(sent[0], {})));
+  expect(tries.filter((t) => t.text.includes("don't match"))).toHaveLength(9);
+  expect(tries.filter((t) => t.text.includes("Too many attempts"))).toHaveLength(11);
+  // The action itself refuses too, even with the password box missing from the page.
+  const made = record(owner), row = () => rows("SELECT * FROM recovery WHERE user_id = ?", userId("careful@sit.example"));
+  const before = row();
+  await owner.goto("/recovery");
+  await owner.locator("[name=password]").evaluate((e) => e.remove());
+  await owner.getByRole("button", { name: "Create a new code" }).click();
+  await says(owner, "password is wrong");
+  expect(made).toHaveLength(1);
+  expect(row()).toEqual(before);
+  await page.context().close(); await owner.context().close();
 });
