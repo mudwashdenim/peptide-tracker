@@ -420,6 +420,16 @@ test.describe("Look and settings", () => {
       await page.context().close();
     }
   });
+  test("SIT-26 The week sits on a solid background, clear of the waves", async ({ page }) => {
+    await signIn(page, "steady");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const [week, card, cell] = await Promise.all([".week", ".tile", ".week .cell"].map((s) => page.locator(s).first().evaluate((e) => getComputedStyle(e).backgroundColor)));
+      expect(week).toMatch(/^rgb\(/); // no transparency
+      expect(week).toBe(card);
+      expect(cell).not.toBe(week);
+    }
+  });
   test("SIT-18 Every page fits a phone and a computer without errors", async ({ browser }) => {
     test.setTimeout(120_000);
     const problems: string[] = [];

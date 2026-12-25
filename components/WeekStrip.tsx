@@ -23,6 +23,7 @@ export function WeekStrip({ today, weighed, taken, planned, peptides }: { today:
       })}</div>
       <div className="week-sum"><p><b>{week.filter((d) => weighed.has(d)).length} of 7</b><small>weigh-ins</small></p>
         {rows.map((r) => { const all = r.taken.length + r.planned.length; return <p key={r.name ?? "all"}><b>{r.taken.length} of {all}</b><small>{r.name ?? (all === 1 ? "dose" : "doses")}</small></p>; })}</div>
+      <p className="legend"><i className="key" style={colorVar("var(--soft)")} /> Logged <i className="key planned" style={colorVar("var(--soft)")} /> Planned</p>
     </section>
   );
 }
