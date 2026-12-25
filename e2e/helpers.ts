@@ -32,3 +32,8 @@ export const localDate = (timezone: string, offset = 0) => {
   return new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
 };
 export const NY = "America/New_York";
+/** Changes the test database directly, for setting up long histories and other people's entries. */
+export function write(work: (db: DatabaseSync) => void) {
+  const db = new DatabaseSync(".sit/sit.db");
+  try { db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; BEGIN"); work(db); db.exec("COMMIT"); } finally { db.close(); }
+}

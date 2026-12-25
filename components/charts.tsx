@@ -41,7 +41,7 @@ function Frame({ width, ticks, y, days, x, label, children, below = 0 }: {
         <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} className={i ? "grid" : "axis"} />
         <text x={width - PAD.right + 10} y={y(t) + 4}>{formatNumber(t, 3)}</text></g>)}
       {days.map((d) => <line key={`t${d}`} x1={x(d)} x2={x(d)} y1={H - PAD.bottom} y2={H - PAD.bottom + 4} className="axis" />)}
-      {days.map((d, i) => <text key={d} x={x(d)} y={H - 8} textAnchor={i === 0 && x(d) < 30 ? "start" : "middle"}>{formatDate(fromDayNumber(d), "short")}</text>)}
+      {days.map((d, i) => <text key={d} x={x(d)} y={H - 8} textAnchor={i === 0 && x(d) < 30 ? "start" : "middle"}>{formatDate(fromDayNumber(d), days.at(-1)! - days[0] > 330 ? "month" : "short")}</text>)}
       {children}
     </svg>
   );
@@ -145,7 +145,7 @@ export function DoseChart({ lanes }: { lanes: DoseLane[] }) {
                 d={`M${a},${base}V${top + r}Q${a},${top} ${a + r},${top}H${a + bar - r}Q${a + bar},${top} ${a + bar},${top + r}V${base}Z`} />;
             })}</g>;
         })}
-        {dayTicks(from, to, width).map((d, k) => <text key={d} x={x(d)} y={height - 8} textAnchor={k === 0 && x(d) < 30 ? "start" : "middle"}>{formatDate(fromDayNumber(d), "short")}</text>)}
+        {dayTicks(from, to, width).map((d, k) => <text key={d} x={x(d)} y={height - 8} textAnchor={k === 0 && x(d) < 30 ? "start" : "middle"}>{formatDate(fromDayNumber(d), days.at(-1)! - days[0] > 330 ? "month" : "short")}</text>)}
       </svg>
       {i !== null && <Tip x={xs[i]} width={width}>{lanes.flatMap((l) => l.points.filter((p) => p.date === date).map((p, k) =>
         <span key={`${l.peptide}${k}`} className="tip-row"><i className="key" style={colorVar(l.color)} /><b>{formatDose(p.doseMg)}</b> {many && l.peptide} {p.planned ? "planned" : "taken"}</span>))}<span>{formatDate(date)}</span></Tip>}

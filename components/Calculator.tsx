@@ -87,7 +87,7 @@ export function Calculator({ today, peptide, canSave }: { today: string; peptide
 
       {mix && <div className="split">
         <section className="card"><h2>This mix at a glance</h2>
-          <div className="scroll"><table><thead><tr><th className="num">Units</th><th className="num">mL</th><th className="num">Dose</th></tr></thead>
+          <div className="scroll" tabIndex={0}><table><thead><tr><th className="num">Units</th><th className="num">mL</th><th className="num">Dose</th></tr></thead>
             <tbody>{[5, 10, 20, 30, 40, 50, 75, 100].filter((u) => u <= syringe && u <= mix.waterMl * 100).map((u) => <tr key={u} className={Math.abs(drawn - u) < 0.05 ? "here" : undefined}><td className="num">{u}</td><td className="num">{u / 100}</td><td className="num">{formatDose(doseFromUnits(mix.vialMg, mix.waterMl, u))}</td></tr>)}</tbody></table></div>
         </section>
         <div className="column">

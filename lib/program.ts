@@ -1,13 +1,17 @@
 import { isDate } from "./dates";
-import { parseAmount, toMg } from "./dosing";
+import { MAX_DOSE_MG, parseAmount, toMg } from "./dosing";
 import type { ProgramPlan, Step } from "./schedule";
 
 export const NUMBER = "Use a plain number like 2.5, with a dot and no commas.";
+export const TOO_BIG = `That's over ${MAX_DOSE_MG} mg. Check the number, and mg versus mcg.`;
+export const MAX_WEEKS = 156;
+/** One line of plain text: no line breaks, control characters or marks that reorder text. */
+export const oneLine = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, max);
 export type NewProgram = ProgramPlan & { peptide: string };
 
 /** Reads and checks the program form. Runs in the browser for visitors and always on the server before saving. */
 export function parseProgram(f: FormData): { plan: NewProgram; error?: undefined } | { plan?: undefined; error: string } {
-  const text = (k: string, max: number) => String(f.get(k) ?? "").trim().slice(0, max);
+  const text = (k: string, max: number) => oneLine(String(f.get(k) ?? ""), max);
   const peptide = text("peptide", 40), startDate = text("startDate", 10), intervalDays = Number(text("intervalDays", 5));
   if (!peptide) return { error: "Enter a peptide name." };
   if (!isDate(startDate)) return { error: "Pick a start date." };
@@ -18,9 +22,11 @@ export function parseProgram(f: FormData): { plan: NewProgram; error?: undefined
   for (let i = 0; i < doses.length; i++) {
     const dose = parseAmount(doses[i]), w = Number(weeks[i]);
     if (dose === null) return { error: `Step ${i + 1}: enter a dose. ${NUMBER}` };
+    if (toMg(dose, unit) > MAX_DOSE_MG) return { error: `Step ${i + 1}: ${TOO_BIG}` };
     if (!Number.isInteger(w) || w < 1 || w > 52) return { error: `Step ${i + 1}: weeks must be a whole number from 1 to 52.` };
     steps.push({ doseMg: toMg(dose, unit), weeks: w });
   }
+  if (steps.reduce((n, s) => n + s.weeks, 0) > MAX_WEEKS) return { error: `Keep a program to ${MAX_WEEKS} weeks (3 years) or less.` };
   return { plan: { peptide, startDate, intervalDays, steps } };
 }
 

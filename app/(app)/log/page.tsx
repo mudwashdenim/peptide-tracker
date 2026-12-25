@@ -15,7 +15,7 @@ import { storeFor } from "@/lib/store";
 import { overview, samePeptide } from "@/lib/view";
 export const metadata = { title: "Log" };
 
-export default async function Log({ searchParams }: { searchParams: Promise<{ date?: string; peptide?: string }> }) {
+export default async function Log({ searchParams }: { searchParams: Promise<{ date?: string; peptide?: string; all?: string }> }) {
   const user = await currentUser();
   if (!user) return (
     <><div className="title"><h1>Log</h1></div>
@@ -23,7 +23,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ da
   );
   const store = storeFor(db(), user.id);
   const { today, doses, vials, programs, peptides } = overview(user, store);
-  const { date: asked, peptide: wanted } = await searchParams;
+  const { date: asked, peptide: wanted, all: showAll } = await searchParams;
   const date = typeof asked === "string" && isDate(asked) && asked <= today ? asked : today;
   const days = store.days(), day = days.find((d) => d.date === date), unit = user.weightUnit;
   const due = programs.flatMap((p) => p.items.filter((i) => i.date === date && i.status !== "taken").map((i) => ({ peptide: p.peptide, doseMg: i.doseMg })));
@@ -32,7 +32,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ da
   const byDate = new Map<string, { day?: (typeof days)[number]; doses: typeof doses }>();
   for (const d of days) byDate.set(d.date, { day: d, doses: [] });
   for (const d of doses) { const e = byDate.get(d.date) ?? { doses: [] }; e.doses.push(d); byDate.set(d.date, e); }
-  const history = [...byDate].sort((a, b) => b[0].localeCompare(a[0]));
+  const everything = [...byDate].sort((a, b) => b[0].localeCompare(a[0])), history = showAll ? everything : everything.slice(0, 90);
 
   return (
     <>
@@ -60,6 +60,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ da
               {e.doses.map((x) => <div key={x.id} className="between"><span><i className="key" style={colorVar(peptideColor(peptides, x.peptide))} /> {x.peptide} {formatDose(x.doseMg)}{x.site && <span className="muted"> · {x.site}</span>}</span>
                 <form action={deleteDose}><input type="hidden" name="id" value={x.id} /><ConfirmButton question={`Delete this ${x.peptide} dose?`} label={`Delete ${x.peptide} dose on ${formatDate(d)}`}>Delete</ConfirmButton></form></div>)}
             </div></li>))}</ul> : <p className="empty">Nothing logged yet. Your entries will show up here.</p>}
+        {history.length < everything.length && <p className="more"><Link className="btn quiet" href="/log?all=1">Show all {everything.length} days</Link></p>}
       </section>
     </>
   );

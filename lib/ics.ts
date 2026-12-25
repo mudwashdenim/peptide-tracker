@@ -1,7 +1,7 @@
 import type { PlannedDose } from "./schedule";
 import { formatDose } from "./dosing";
 
-const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
+const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => `\\${c}`).replace(/\r\n?|\n/g, "\\n");
 /** Calendar lines may be at most 75 bytes. */
 function fold(line: string): string {
   let out = "", size = 0;

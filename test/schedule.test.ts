@@ -48,6 +48,23 @@ describe("dates", () => {
     expect(weekOf("2026-12-27")[0]).toBe("2026-12-21");
     expect(weekOf("2026-12-28")[0]).toBe("2026-12-28");
   });
+  it("knows the date where the person is, not where the server is", () => {
+    // Worked out by hand from each place's offset.
+    for (const [utc, zone, date] of [
+      ["2026-12-25T10:30:00Z", "Pacific/Kiritimati", "2026-12-26"], ["2026-12-25T10:30:00Z", "Pacific/Pago_Pago", "2026-12-24"],
+      ["2026-12-25T18:14:00Z", "Asia/Kathmandu", "2026-12-25"], ["2026-12-25T18:16:00Z", "Asia/Kathmandu", "2026-12-26"],
+      ["2027-01-01T04:59:00Z", "America/New_York", "2026-12-31"], ["2027-01-01T05:00:00Z", "America/New_York", "2027-01-01"],
+      ["2026-07-01T03:59:00Z", "America/New_York", "2026-06-30"], ["2026-07-01T04:00:00Z", "America/New_York", "2026-07-01"],
+      ["2028-02-29T12:00:00Z", "UTC", "2028-02-29"],
+    ]) expect(todayIn(zone, new Date(utc)), `${utc} in ${zone}`).toBe(date);
+  });
+  it("keeps every program evenly spaced, with each step on its own weeks", () => {
+    for (const start of ["2026-02-20", "2026-10-28", "2027-12-30", "2028-02-27"]) for (const every of [1, 2, 3, 4, 5, 7, 10, 14, 30]) {
+      const steps = [{ doseMg: 1, weeks: 3 }, { doseMg: 2, weeks: 1 }, { doseMg: 3, weeks: 6 }], s = buildSchedule({ startDate: start, intervalDays: every, steps });
+      expect(s).toHaveLength(Math.ceil(70 / every));
+      s.forEach((d, i) => { const day = i * every; expect(d.date).toBe(addDays(start, day)); expect(d.doseMg).toBe(day < 21 ? 1 : day < 28 ? 2 : 3); });
+    }
+  });
   it("rejects impossible dates", () => {
     expect(isDate("2026-02-30")).toBe(false);
     expect(addDays("2028-02-28", 1)).toBe("2028-02-29");

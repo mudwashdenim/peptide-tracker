@@ -79,3 +79,26 @@ describe("vial picture", () => {
     expect(vialPicture(50, 0)).toEqual({ level: 1, draw: 0, doses: 0 });
   });
 });
+
+describe("dose math against exact whole-number arithmetic", () => {
+  // Counts in mcg, tenths of a mL and whole units, so nothing is rounded until the last step.
+  const exactMcg = (vialMcg: bigint, tenths: bigint, units: bigint) => Number((vialMcg * units * 10n * 1_000_000n) / (tenths * 100n)) / 1_000_000;
+  it("agrees for every common vial, water amount and draw", () => {
+    let checked = 0;
+    for (const vial of [2, 5, 6, 8, 10, 12, 15, 16, 20, 24, 30, 40, 50, 60]) for (let tenths = 5; tenths <= 50; tenths++) for (let units = 1; units <= 100; units++) {
+      const mg = doseFromUnits(vial, tenths / 10, units), exact = exactMcg(BigInt(vial * 1000), BigInt(tenths), BigInt(units));
+      if (Math.abs(mg * 1000 - exact) > 1e-5) throw new Error(`${vial} mg, ${tenths / 10} mL, ${units} units gave ${mg * 1000}, not ${exact} mcg`);
+      if (Math.abs(unitsForDose(vial, tenths / 10, mg) - units) > 1e-9) throw new Error(`${vial}/${tenths}/${units} doesn't convert back`);
+      checked++;
+    }
+    expect(checked).toBe(64_400);
+  });
+  it("shows a dose within rounding of the real one, with mg and mcg agreeing", () => {
+    for (let mcg = 1; mcg <= 20_000; mcg += 7) {
+      const shown = formatDose(mcg / 1000), [, mg, inner] = shown.match(/^([\d.]+) mg(?: \(([\d.]+) mcg\))?$/)!;
+      expect(Math.abs(Number(mg) * 1000 - mcg)).toBeLessThanOrEqual(0.5001);
+      if (inner) expect(Number(inner)).toBeCloseTo(mcg, 1);
+      expect(!!inner).toBe(mcg < 1000);
+    }
+  });
+});

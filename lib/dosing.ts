@@ -37,6 +37,9 @@ export function parseAmount(raw: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** Far above any real dose or vial. These only stop slips like an extra few zeros. */
+export const MAX_DOSE_MG = 1000, MAX_VIAL_MG = 10_000, MAX_WATER_ML = 100;
+
 const trim = (n: number, digits: number) => String(Number(n.toFixed(digits)));
 export const formatNumber = trim;
 /** Keeps trailing zeros, for columns that line up. */
