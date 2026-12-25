@@ -42,4 +42,4 @@ The trend line is smoothed weight, so a day of water weight barely moves it. It 
 
 ## Development
 
-`npm run dev` starts a development server, `npm test` runs the tests and `npm run typecheck` checks types. It uses Next.js, Node's built-in SQLite, and the DM Sans and Archivo fonts (SIL Open Font License), with no paid or outside services. Every query is limited to the signed-in user in `lib/store.ts`.
+`npm run dev` starts a development server, `npm test` runs the tests and `npm run typecheck` checks types. It uses Next.js, Node's built-in SQLite, and the DM Sans font (SIL Open Font License), with no paid or outside services. Every query is limited to the signed-in user in `lib/store.ts`.
