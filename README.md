@@ -48,4 +48,6 @@ The trend line is smoothed weight, so a day of water weight barely moves it. It 
 
 ## Development
 
+Each change is made on its own branch and opened as a pull request. GitHub runs every test on it, and `main` only accepts changes that pass.
+
 `npm run dev` starts a development server, `npm test` runs the unit tests, `npm run sit` runs the system tests in Chrome against a throwaway database and `npm run typecheck` checks types. It uses Next.js, Node's built-in SQLite, and the DM Sans font (SIL Open Font License), with no paid or outside services. Every query is limited to the signed-in user in `lib/store.ts`.

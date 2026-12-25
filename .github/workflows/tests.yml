@@ -1,0 +1,31 @@
+name: Tests
+# Runs on every pull request. The main branch only accepts changes that pass.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npx next typegen && npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: System tests in Chrome
+        run: npm run sit -- --trace off
