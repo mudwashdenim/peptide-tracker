@@ -395,6 +395,23 @@ test.describe("Without an account", () => {
 });
 
 test.describe("Look and settings", () => {
+  test("SIT-44 The browser's own bars match the theme picked on the site, not just the device", async ({ page }) => {
+    // The color a browser would use: the first tag whose condition fits this device.
+    const bar = () => page.evaluate(() => [...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")].find((m) => !m.media || matchMedia(m.media).matches)?.content);
+    const shown = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const WHITE = ["#ffffff", "rgb(255, 255, 255)"], BLACK = ["#000000", "rgb(0, 0, 0)"];
+    const match = (want: string[]) => expect.poll(async () => [await bar(), await shown()]).toEqual(want);
+    await signIn(page, "new");
+    for (const [device, own, name, other] of [["dark", BLACK, "Light", WHITE], ["light", WHITE, "Dark", BLACK]] as const) {
+      await page.emulateMedia({ colorScheme: device });
+      await page.goto("/settings"); await match([...own]);
+      await page.getByRole("button", { name }).click(); await match([...other]);
+      await page.reload(); await match([...other]);
+      await page.goto("/calculator"); await match([...other]);
+      await page.goto("/settings"); await page.getByRole("button", { name: "System" }).click(); await match([...own]);
+      await page.reload(); await match([...own]);
+    }
+  });
   test("SIT-17 Units and theme changes apply and stick", async ({ page }) => {
     await signIn(page, "plateau");
     const kg = Number((await rows("SELECT weight_kg FROM days WHERE user_id = $1 AND weight_kg IS NOT NULL ORDER BY date DESC LIMIT 1", await userId("plateau@demo.test")))[0].weight_kg);
